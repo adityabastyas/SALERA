@@ -1,0 +1,50 @@
+/* Palet dan token dari prototype Salera (lihat :root di prototype).
+   Dipertahankan supaya tampilan React terasa sama dengan yang sudah
+   disetujui, bukan desain ulang. */
+
+:root {
+  --bg: #fff8f1;
+  --surface: #ffffff;
+  --surface2: #fff1e4;
+  --ink: #2c1a10;
+  --muted: #7a5c4a;
+  --line: #f0ddcb;
+  --orange: #e85a17;
+  --orange2: #f97316;
+  --orange-dark: #c2410c;
+  --amber: #f59e0b;
+  --green: #15803d;
+  --green-bg: #dcfce7;
+  --red: #dc2626;
+  --red-bg: #fee2e2;
+  --blue: #1d4ed8;
+  --blue-bg: #dbeafe;
+  --radius: 18px;
+  --shadow: 0 8px 24px rgba(194, 65, 12, 0.1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+a {
+  color: var(--orange-dark);
+}

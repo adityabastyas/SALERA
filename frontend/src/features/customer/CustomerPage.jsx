@@ -1,0 +1,653 @@
+import { useEffect, useMemo, useState } from 'react'
+import { createOrder, formatRupiah, getCategories, getMenu, getTables } from '../../api/client.js'
+import MenuPhoto from '../../components/MenuPhoto.jsx'
+import './CustomerPage.css'
+
+// Tampilan pelanggan: tanpa login, lewat URL /order?table=N.
+// Satu checkout = satu order di backend. Satu meja boleh pesan berkali-kali:
+// keranjang dikosongkan setelah checkout, tapi daftar pesanan di sesi ini
+// (sidebar "Tagihan") tetap ditampilkan sampai pembayaran di kasir.
+//
+// Keterbatasan yang disengaja di Tahap 2/3: backend belum punya endpoint
+// publik untuk membaca tagihan meja (GET /api/tables/{id}/bill hanya untuk
+// staf), jadi tagihan di sini dihitung dari jawaban checkout yang dibuat
+// dari HP ini dan disimpan di sessionStorage. Kalau halaman di-refresh,
+// tagihan sesi ini tetap ada; kalau browser ditutup, kasir tetap bisa
+// membuka tagihannya dari daftar tagihan di tampilan kasir nanti.
+
+function tableNumberFromUrl() {
+  const n = Number(new URLSearchParams(window.location.search).get('table'))
+  return Number.isInteger(n) && n > 0 ? n : null
+}
+
+function routingLabel(mode) {
+  if (mode === 'dapur') return 'Diteruskan ke dapur'
+  if (mode === 'kasir') return 'Diteruskan ke kasir'
+  return 'Diteruskan ke dapur dan kasir'
+}
+
+function stockLabel(menu) {
+  if (menu.stock === 0) return 'Habis'
+  if (menu.stock > 0) return `Sisa ${menu.stock}`
+  return 'Tersedia'
+}
+
+export default function CustomerPage() {
+  const [tableNumber] = useState(tableNumberFromUrl)
+  const [tables, setTables] = useState([])
+  const [categories, setCategories] = useState([])
+  const [menu, setMenu] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+
+  const [categoryId, setCategoryId] = useState('all')
+  const [search, setSearch] = useState('')
+
+  // Keranjang dan pesanan yang sudah di-checkout, disimpan per meja
+  // di sessionStorage supaya tidak hilang kalau halaman di-refresh.
+  const storageKey = (kind) => `salera:customer:table:${tableNumber || 'none'}:${kind}`
+  const [cart, setCart] = useState(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(storageKey('cart'))) || []
+    } catch {
+      return []
+    }
+  })
+  const [placedOrders, setPlacedOrders] = useState(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(storageKey('orders'))) || []
+    } catch {
+      return []
+    }
+  })
+
+  // Modal tambah menu: menu yang dipilih, jumlah, varian, dan catatan.
+  const [modalMenu, setModalMenu] = useState(null)
+  const [modalQty, setModalQty] = useState(1)
+  const [modalNote, setModalNote] = useState('')
+  const [modalSelections, setModalSelections] = useState({})
+
+  const [checkingOut, setCheckingOut] = useState(false)
+  const [checkoutError, setCheckoutError] = useState('')
+  const [lastSuccess, setLastSuccess] = useState(null)
+
+  useEffect(() => {
+    sessionStorage.setItem(storageKey('cart'), JSON.stringify(cart))
+  }, [cart, tableNumber])
+
+  useEffect(() => {
+    sessionStorage.setItem(storageKey('orders'), JSON.stringify(placedOrders))
+  }, [placedOrders, tableNumber])
+
+  async function loadData() {
+    setLoading(true)
+    setLoadError('')
+    try {
+      const [tablesData, categoriesData, menuData] = await Promise.all([
+        getTables(),
+        getCategories(),
+        getMenu(),
+      ])
+      setTables(tablesData)
+      setCategories(categoriesData)
+      setMenu(menuData)
+    } catch (err) {
+      setLoadError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadData()
+    // Hanya saat pertama kali halaman dibuka.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const table = useMemo(
+    () => tables.find((t) => t.number === tableNumber) || null,
+    [tables, tableNumber],
+  )
+
+  const filteredMenu = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return menu.filter((item) => {
+      if (categoryId !== 'all' && item.category_id !== Number(categoryId)) return false
+      if (!q) return true
+      return (
+        item.name.toLowerCase().includes(q) ||
+        (item.description || '').toLowerCase().includes(q)
+      )
+    })
+  }, [menu, categoryId, search])
+
+  const cartSubtotal = useMemo(
+    () => cart.reduce((sum, line) => sum + line.unitPrice * line.qty, 0),
+    [cart],
+  )
+  const cartCount = useMemo(() => cart.reduce((sum, line) => sum + line.qty, 0), [cart])
+  const billTotals = useMemo(
+    () => ({
+      subtotal: placedOrders.reduce((sum, o) => sum + (o.subtotal || 0), 0),
+      tax: placedOrders.reduce((sum, o) => sum + (o.tax_amount || 0), 0),
+      total: placedOrders.reduce((sum, o) => sum + (o.total || 0), 0),
+    }),
+    [placedOrders],
+  )
+
+  function openModal(item) {
+    if (item.stock === 0) return
+    setModalMenu(item)
+    setModalQty(1)
+    setModalNote('')
+    // Pilihan awal varian: untuk grup dengan banyak opsi, pilih opsi
+    // pertama (mis. "Tidak Pedas"); untuk grup satu opsi (mis. topping),
+    // default-nya tidak dipilih — pelanggan yang mencentang sendiri.
+    const initial = {}
+    for (const variant of item.variants || []) {
+      if (variant.options.length > 1) initial[variant.id] = variant.options[0].id
+      else initial[variant.id] = false
+    }
+    setModalSelections(initial)
+    setCheckoutError('')
+  }
+
+  function closeModal() {
+    setModalMenu(null)
+  }
+
+  function modalOptionIds() {
+    if (!modalMenu) return []
+    const ids = []
+    for (const variant of modalMenu.variants || []) {
+      const value = modalSelections[variant.id]
+      if (typeof value === 'number') ids.push(value)
+      else if (value === true && variant.options.length === 1) ids.push(variant.options[0].id)
+    }
+    return ids.sort((a, b) => a - b)
+  }
+
+  function modalUnitPrice() {
+    if (!modalMenu) return 0
+    let price = modalMenu.price
+    for (const variant of modalMenu.variants || []) {
+      for (const option of variant.options) {
+        if (modalOptionIds().includes(option.id)) price += option.price_delta
+      }
+    }
+    return price
+  }
+
+  function modalOptionLabels() {
+    if (!modalMenu) return []
+    const labels = []
+    for (const variant of modalMenu.variants || []) {
+      for (const option of variant.options) {
+        if (modalOptionIds().includes(option.id)) {
+          labels.push(`${variant.name}: ${option.name}`)
+        }
+      }
+    }
+    return labels
+  }
+
+  function addFromModal() {
+    if (!modalMenu) return
+    const optionIds = modalOptionIds()
+    const note = modalNote.trim()
+    const key = `${modalMenu.id}|${optionIds.join(',')}|${note}`
+    const unitPrice = modalUnitPrice()
+    const line = {
+      key,
+      menuId: modalMenu.id,
+      name: modalMenu.name,
+      unitPrice,
+      qty: modalQty,
+      note,
+      optionIds,
+      optionLabels: modalOptionLabels(),
+      stock: modalMenu.stock,
+    }
+    setCart((prev) => {
+      const existing = prev.find((l) => l.key === key)
+      if (!existing) return [...prev, line]
+      // Baris yang sama (menu + varian + catatan sama) digabung jumlahnya,
+      // dibatasi stok kalau stoknya dilacak.
+      const max = line.stock >= 0 ? line.stock : 99
+      return prev.map((l) =>
+        l.key === key ? { ...l, qty: Math.min(max, l.qty + line.qty) } : l,
+      )
+    })
+    closeModal()
+  }
+
+  function changeQty(key, delta) {
+    setCart((prev) =>
+      prev
+        .map((line) => {
+          if (line.key !== key) return line
+          const max = line.stock >= 0 ? line.stock : 99
+          return { ...line, qty: Math.max(0, Math.min(max, line.qty + delta)) }
+        })
+        .filter((line) => line.qty > 0),
+    )
+  }
+
+  function removeLine(key) {
+    setCart((prev) => prev.filter((line) => line.key !== key))
+  }
+
+  async function checkout() {
+    if (!table || cart.length === 0 || checkingOut) return
+    setCheckingOut(true)
+    setCheckoutError('')
+    setLastSuccess(null)
+    try {
+      const order = await createOrder({
+        tableId: table.id,
+        items: cart.map((line) => ({
+          menu_id: line.menuId,
+          qty: line.qty,
+          note: line.note,
+          variant_option_ids: line.optionIds,
+        })),
+      })
+      setPlacedOrders((prev) => [...prev, order])
+      setCart([])
+      setLastSuccess(order)
+      // Stok berubah setelah checkout, muat ulang menu supaya
+      // label "Sisa" dan tombol "Habis" selalu sesuai data terbaru.
+      const freshMenu = await getMenu()
+      setMenu(freshMenu)
+    } catch (err) {
+      setCheckoutError(err.message)
+      // Pesanan mungkin gagal karena stok: muat ulang menu juga.
+      try {
+        setMenu(await getMenu())
+      } catch {
+        // Biarkan menu lama kalau muat ulang gagal; pesan error di atas
+        // yang menjelaskan kegagalan checkout-nya.
+      }
+    } finally {
+      setCheckingOut(false)
+    }
+  }
+
+  function maxQtyFor(menuItem) {
+    return menuItem.stock >= 0 ? Math.max(1, menuItem.stock) : 99
+  }
+
+  return (
+    <div className="customer-page">
+      <header className="topbar">
+        <div className="topbar-inner">
+          <span className="brand">Salera</span>
+          <nav className="topbar-nav" aria-label="Tampilan">
+            <span className="topbar-nav-item topbar-nav-item--active">Pelanggan</span>
+            <span className="topbar-nav-item" title="Menyusul di Tahap 3 berikutnya">
+              Dapur
+            </span>
+            <span className="topbar-nav-item" title="Menyusul di Tahap 3 berikutnya">
+              Kasir
+            </span>
+            <span className="topbar-nav-item" title="Menyusul di Tahap 3 berikutnya">
+              Admin
+            </span>
+          </nav>
+        </div>
+      </header>
+
+      <main className="customer-main">
+        <div className="demo-note">
+          Demo Tahap 3 — tampilan pelanggan terhubung ke backend. Pembayaran
+          dilakukan di kasir setelah selesai makan.
+        </div>
+
+        <ol className="steps">
+          <li>Scan QR / pilih meja</li>
+          <li>Pilih menu</li>
+          <li>Checkout</li>
+          <li>Bayar di kasir</li>
+        </ol>
+
+        {loading && <p className="status-text">Memuat menu…</p>}
+
+        {loadError && (
+          <div className="alert alert--error" role="alert">
+            <p>{loadError}</p>
+            <button type="button" onClick={loadData}>
+              Coba lagi
+            </button>
+          </div>
+        )}
+
+        {!loading && !loadError && (!tableNumber || !table) && (
+          <section className="table-picker">
+            <h2>Pilih meja</h2>
+            <p>
+              Buka halaman ini lewat QR di meja, atau pilih nomor meja di bawah
+              ini.
+            </p>
+            <div className="table-picker-grid">
+              {tables.map((t) => (
+                <a key={t.id} className="table-picker-button" href={`/order?table=${t.number}`}>
+                  Meja {t.number}
+                </a>
+              ))}
+            </div>
+            {tableNumber && <p className="alert alert--error">Meja {tableNumber} tidak ditemukan.</p>}
+          </section>
+        )}
+
+        {!loading && !loadError && table && (
+          <div className="cust-layout">
+            <section className="menu-column">
+              <div className="phone-head">
+                <span className="pill">Meja {table.number} · Tanpa Login</span>
+                <h1>Selamat datang di Salera</h1>
+                <p>Pilih menu, lalu checkout. Pesananmu langsung masuk ke dapur dan kasir.</p>
+                <label className="search-box">
+                  <span className="sr-only">Cari menu</span>
+                  <input
+                    type="search"
+                    placeholder="Cari menu, mis. geprek…"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </label>
+                <div className="category-pills">
+                  <button
+                    type="button"
+                    className={categoryId === 'all' ? 'category-pill category-pill--active' : 'category-pill'}
+                    onClick={() => setCategoryId('all')}
+                  >
+                    Semua
+                  </button>
+                  {categories.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      className={
+                        categoryId === String(cat.id)
+                          ? 'category-pill category-pill--active'
+                          : 'category-pill'
+                      }
+                      onClick={() => setCategoryId(String(cat.id))}
+                    >
+                      {cat.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredMenu.length === 0 ? (
+                <p className="status-text">Menu tidak ditemukan untuk pilihan ini.</p>
+              ) : (
+                <div className="menu-grid">
+                  {filteredMenu.map((item) => (
+                    <article key={item.id} className="menu-card">
+                      <MenuPhoto menu={item} />
+                      <div className="menu-card-body">
+                        <span className="category-chip">{item.category}</span>
+                        <h3>{item.name}</h3>
+                        <p className="menu-desc">{item.description}</p>
+                        <p className="menu-stock">{stockLabel(item)}</p>
+                        <div className="menu-card-foot">
+                          <strong className="menu-price">{formatRupiah(item.price)}</strong>
+                          <button
+                            type="button"
+                            className="add-button"
+                            disabled={item.stock === 0}
+                            onClick={() => openModal(item)}
+                          >
+                            {item.stock === 0 ? 'Habis' : '+ Tambah'}
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <aside className="side" id="keranjang">
+              <section className="card">
+                <h2>Keranjang — Meja {table.number}</h2>
+                {cart.length === 0 ? (
+                  <p className="muted">Keranjang masih kosong. Pilih menu untuk mulai memesan.</p>
+                ) : (
+                  <>
+                    <ul className="cart-list">
+                      {cart.map((line) => (
+                        <li key={line.key} className="cart-line">
+                          <div className="cart-line-main">
+                            <strong>{line.name}</strong>
+                            {line.optionLabels.map((label) => (
+                              <span key={label} className="cart-line-variant">
+                                {label}
+                              </span>
+                            ))}
+                            {line.note && <span className="cart-line-note">Catatan: {line.note}</span>}
+                            <span className="cart-line-price">
+                              {formatRupiah(line.unitPrice)} × {line.qty} ={' '}
+                              {formatRupiah(line.unitPrice * line.qty)}
+                            </span>
+                          </div>
+                          <div className="cart-line-actions">
+                            <button
+                              type="button"
+                              aria-label={`Kurangi ${line.name}`}
+                              onClick={() => changeQty(line.key, -1)}
+                            >
+                              −
+                            </button>
+                            <span>{line.qty}</span>
+                            <button
+                              type="button"
+                              aria-label={`Tambah ${line.name}`}
+                              onClick={() => changeQty(line.key, 1)}
+                            >
+                              +
+                            </button>
+                            <button
+                              type="button"
+                              className="remove-button"
+                              onClick={() => removeLine(line.key)}
+                            >
+                              Hapus
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="cart-subtotal">
+                      Subtotal <strong>{formatRupiah(cartSubtotal)}</strong>
+                    </p>
+                    <p className="muted small">
+                      Tax dihitung saat checkout sesuai pengaturan, dan total
+                      pastinya tampil di tagihan di bawah setelah pesanan
+                      terkirim. Harga dihitung ulang server saat checkout.
+                    </p>
+                    {checkoutError && (
+                      <p className="alert alert--error" role="alert">
+                        {checkoutError}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      className="checkout-button"
+                      disabled={checkingOut}
+                      onClick={checkout}
+                    >
+                      {checkingOut ? 'Mengirim pesanan…' : `Checkout · ${cartCount} item`}
+                    </button>
+                  </>
+                )}
+              </section>
+
+              <section className="card">
+                <h2>Tagihan Meja {table.number}</h2>
+                {lastSuccess && (
+                  <p className="alert alert--success" role="status">
+                    Pesanan {lastSuccess.bill_code} terkirim ({routingLabel(lastSuccess.routing_mode)}
+                    ). Totalnya {formatRupiah(lastSuccess.total)}. Bayar di kasir setelah
+                    selesai makan.
+                  </p>
+                )}
+                {placedOrders.length === 0 ? (
+                  <p className="muted">
+                    Belum ada pesanan dari HP ini. Setelah checkout, kode tagihan
+                    dan totalnya tampil di sini.
+                  </p>
+                ) : (
+                  <>
+                    <ul className="bill-list">
+                      {placedOrders.map((order) => (
+                        <li key={order.id} className="bill-order">
+                          <div className="bill-order-head">
+                            <strong>{order.bill_code}</strong>
+                            <span>{formatRupiah(order.total)}</span>
+                          </div>
+                          <span className="muted small">
+                            Subtotal {formatRupiah(order.subtotal)}
+                            {order.tax_enabled
+                              ? ` · Tax ${order.tax_percent}% ${formatRupiah(order.tax_amount)}`
+                              : ' · Tax tidak aktif'}
+                            {' · '}
+                            {routingLabel(order.routing_mode)}
+                          </span>
+                          <ul className="bill-items">
+                            {order.items.map((item) => (
+                              <li key={item.id}>
+                                {item.name} × {item.qty} — {formatRupiah(item.subtotal)}
+                                {item.note ? ` (catatan: ${item.note})` : ''}
+                              </li>
+                            ))}
+                          </ul>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="bill-total">
+                      Total tagihan meja ini <strong>{formatRupiah(billTotals.total)}</strong>
+                    </p>
+                    <p className="muted small">
+                      Subtotal {formatRupiah(billTotals.subtotal)} · Tax{' '}
+                      {formatRupiah(billTotals.tax)}. Meja ini bisa pesan lagi
+                      berkali-kali; pembayaran melunasi semua pesanan di meja
+                      ini sekaligus di kasir.
+                    </p>
+                  </>
+                )}
+              </section>
+            </aside>
+          </div>
+        )}
+      </main>
+
+      {cart.length > 0 && table && (
+        <a className="cart-bar" href="#keranjang">
+          {cartCount} item · {formatRupiah(cartSubtotal)} — Lihat keranjang
+        </a>
+      )}
+
+      {modalMenu && (
+        <div className="modal-overlay" onClick={closeModal}>
+          <div
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Tambah ${modalMenu.name}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-head">
+              <h2>{modalMenu.name}</h2>
+              <button type="button" className="modal-close" onClick={closeModal} aria-label="Tutup">
+                ×
+              </button>
+            </div>
+            <MenuPhoto menu={modalMenu} />
+            <p className="muted">{modalMenu.description}</p>
+
+            {(modalMenu.variants || []).map((variant) => (
+              <fieldset key={variant.id} className="variant-group">
+                <legend>{variant.name}</legend>
+                {variant.options.length === 1 ? (
+                  <label className="variant-option">
+                    <input
+                      type="checkbox"
+                      checked={modalSelections[variant.id] === true}
+                      onChange={(e) =>
+                        setModalSelections((prev) => ({ ...prev, [variant.id]: e.target.checked }))
+                      }
+                    />
+                    <span>
+                      {variant.options[0].name}
+                      {variant.options[0].price_delta > 0 &&
+                        ` (+${formatRupiah(variant.options[0].price_delta)})`}
+                    </span>
+                  </label>
+                ) : (
+                  variant.options.map((option) => (
+                    <label key={option.id} className="variant-option">
+                      <input
+                        type="radio"
+                        name={`variant-${variant.id}`}
+                        checked={modalSelections[variant.id] === option.id}
+                        onChange={() =>
+                          setModalSelections((prev) => ({ ...prev, [variant.id]: option.id }))
+                        }
+                      />
+                      <span>
+                        {option.name}
+                        {option.price_delta > 0 &&
+                          ` (+${formatRupiah(option.price_delta)})`}
+                      </span>
+                    </label>
+                  ))
+                )}
+              </fieldset>
+            ))}
+
+            <label className="field">
+              <span>Catatan untuk item ini (opsional)</span>
+              <input
+                type="text"
+                placeholder="Contoh: tidak pakai bawang"
+                value={modalNote}
+                onChange={(e) => setModalNote(e.target.value)}
+              />
+            </label>
+
+            <div className="modal-foot">
+              <div className="qty-stepper">
+                <button
+                  type="button"
+                  aria-label="Kurangi jumlah"
+                  disabled={modalQty <= 1}
+                  onClick={() => setModalQty((q) => Math.max(1, q - 1))}
+                >
+                  −
+                </button>
+                <span>{modalQty}</span>
+                <button
+                  type="button"
+                  aria-label="Tambah jumlah"
+                  disabled={modalQty >= maxQtyFor(modalMenu)}
+                  onClick={() => setModalQty((q) => Math.min(maxQtyFor(modalMenu), q + 1))}
+                >
+                  +
+                </button>
+              </div>
+              <button type="button" className="add-to-cart-button" onClick={addFromModal}>
+                Tambah · {formatRupiah(modalUnitPrice() * modalQty)}
+              </button>
+            </div>
+            {modalMenu.stock > 0 && (
+              <p className="muted small">Stok tersisa {modalMenu.stock} untuk menu ini.</p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
