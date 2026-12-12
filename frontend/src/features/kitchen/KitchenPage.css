@@ -1,0 +1,350 @@
+/* Layar dapur: kartu besar dan mudah dibaca dari jarak beberapa langkah.
+   Palet sama dengan tampilan pelanggan (lihat src/styles.css). */
+
+.kitchen-page {
+  min-height: 100vh;
+}
+
+.kitchen-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.kitchen-topbar-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 14px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.kitchen-brand {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--orange-dark);
+}
+
+.kitchen-nav {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.kitchen-nav-item {
+  padding: 8px 12px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.kitchen-nav-item--active {
+  background: var(--surface2);
+  color: var(--orange-dark);
+}
+
+.kitchen-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.logout-button {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-weight: 600;
+}
+
+.kitchen-main {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 20px 20px 64px;
+}
+
+.kitchen-main--narrow {
+  max-width: 520px;
+}
+
+.kitchen-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.kitchen-head h1 {
+  margin: 0 0 6px;
+  font-size: 30px;
+}
+
+.kitchen-head p {
+  margin: 0;
+}
+
+.refresh-button {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 10px 18px;
+  font-weight: 700;
+}
+
+.login-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 24px;
+  margin-top: 32px;
+}
+
+.login-card h1 {
+  margin: 0 0 8px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0;
+  font-weight: 600;
+}
+
+.field input {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  width: 100%;
+}
+
+.login-button {
+  width: 100%;
+  border: none;
+  border-radius: 999px;
+  background: var(--orange);
+  color: #fff;
+  padding: 12px 18px;
+  font-weight: 700;
+  margin-top: 8px;
+}
+
+.login-button:disabled {
+  opacity: 0.6;
+}
+
+.alert {
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 12px 0;
+}
+
+.alert--error {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
+.alert--warning {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.alert button {
+  margin-top: 8px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  border-radius: 999px;
+  padding: 6px 12px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.small {
+  font-size: 14px;
+}
+
+.status-text {
+  color: var(--muted);
+}
+
+.kitchen-empty {
+  background: var(--surface);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  padding: 32px 24px;
+  text-align: center;
+}
+
+.kitchen-empty h2 {
+  margin: 0 0 8px;
+}
+
+.order-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.order-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 6px solid var(--amber);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 18px;
+}
+
+.order-card--dimasak {
+  border-left-color: var(--blue);
+}
+
+.order-card--fresh {
+  outline: 3px solid var(--orange2);
+  outline-offset: 2px;
+}
+
+.order-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.table-badge {
+  font-size: 26px;
+  font-weight: 800;
+}
+
+.status-chip {
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.status-chip--baru {
+  background: #ffedd5;
+  color: var(--orange-dark);
+}
+
+.status-chip--dimasak {
+  background: var(--blue-bg);
+  color: var(--blue);
+}
+
+.status-chip--siap {
+  background: var(--green-bg);
+  color: var(--green);
+}
+
+.order-meta {
+  color: var(--muted);
+  font-size: 14px;
+  margin: 8px 0 12px;
+}
+
+.order-items {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.order-item {
+  display: flex;
+  gap: 10px;
+  font-size: 18px;
+}
+
+.order-item-qty {
+  font-weight: 800;
+  color: var(--orange-dark);
+  min-width: 32px;
+}
+
+.order-item-main {
+  display: grid;
+  gap: 2px;
+}
+
+.order-item-variant,
+.order-item-note {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.order-note {
+  margin: 12px 0 0;
+  font-weight: 600;
+}
+
+.order-total {
+  margin: 12px 0 0;
+}
+
+.order-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+
+.cook-button,
+.ready-button {
+  flex: 1;
+  min-width: 140px;
+  border: none;
+  border-radius: 999px;
+  padding: 14px 18px;
+  font-weight: 800;
+  font-size: 17px;
+  color: #fff;
+  background: var(--orange);
+}
+
+.ready-button {
+  background: var(--green);
+}
+
+.cook-button:disabled,
+.ready-button:disabled,
+.cancel-button:disabled {
+  opacity: 0.6;
+}
+
+.cancel-button {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--red);
+  border-radius: 999px;
+  padding: 14px 18px;
+  font-weight: 700;
+}
+
+@media (max-width: 560px) {
+  .kitchen-head h1 {
+    font-size: 26px;
+  }
+
+  .order-grid {
+    grid-template-columns: 1fr;
+  }
+}

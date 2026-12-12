@@ -7,9 +7,16 @@
   `/order?table=N`: lihat menu, cari/filter kategori, pilih varian dan
   catatan, keranjang, checkout berkali-kali per meja, dan tagihan sesi
   dari jawaban checkout.
-- **Dapur, kasir, admin (belum ada):** folder `src/features/kitchen/`,
-  `src/features/cashier/`, dan `src/features/admin/` masih kerangka
-  `.gitkeep`. Dibuat di langkah Tahap 3 berikutnya, satu fitur satu branch.
+- **Dapur (selesai, Tahap 3 langkah 2):** React + Vite di
+  `src/features/kitchen/`, terhubung ke API backend di port 8080 lewat
+  rute `/kitchen`. Login staf dulu (akun admin/kasir dari backend;
+  backend belum punya role dapur sendiri), lalu daftar pesanan aktif
+  diperbarui otomatis lewat SSE. Tombol Mulai Masak (baru → dimasak)
+  dan Siap (dimasak → siap); pesanan yang sudah Siap hilang dari layar.
+  Batal hanya selagi masih baru, stok dikembalikan backend.
+- **Kasir, admin (belum ada):** folder `src/features/cashier/` dan
+  `src/features/admin/` masih kerangka `.gitkeep`. Dibuat di langkah
+  Tahap 3 berikutnya, satu fitur satu branch.
 
 ## Cara menjalankan (di VS Code)
 
@@ -34,7 +41,16 @@ Buka di browser, misal Meja 5:
 http://localhost:5173/order?table=5
 ```
 
-Kalau halaman dibuka tanpa `?table=N`, tampil pemilih meja. Berhentikan
+Layar dapur ada di:
+
+```
+http://localhost:5173/kitchen
+```
+
+Login dengan akun staf dari backend (mis. akun kasir; lihat akun awal
+di README backend dan ganti password/secret sebelum dipakai beneran).
+Token login disimpan di `localStorage` layar itu dan berlaku 12 jam;
+tombol Keluar menghapusnya. Kalau halaman dibuka tanpa `?table=N`, tampil pemilih meja. Berhentikan
 dengan `Ctrl+C` di terminal frontend.
 
 Pengaturan API ada di `.env` frontend (salin dari `.env.example`):
@@ -80,3 +96,27 @@ dipegang frontend. Kalau suatu saat backend mengisi `image_url`,
 File `.gitkeep` di tiap folder hanya penanda supaya folder kosong
 ini ikut terlacak Git. Hapus `.gitkeep` itu saat file aslinya
 sudah dibuat di folder tersebut.
+
+## Aturan yang diikuti di tampilan dapur
+
+- Login memakai `POST /api/auth/login`; token dikirim sebagai header
+  `Authorization: Bearer <token>` untuk `GET /api/orders` dan
+  `GET /api/settings`, dan lewat query `?token=` untuk SSE
+  (`GET /api/events`), karena `EventSource` tidak bisa set header.
+  Kalau API menjawab 401 (token habis/tidak valid), tampilan kembali
+  ke layar login.
+- Pesanan yang tampil hanya yang routing-nya `dapur` atau `keduanya`
+  dan statusnya belum `siap`. Server belum menyaring routing, jadi
+  penyaringan ini dilakukan frontend dari field `routing_mode` tiap
+  order dan pengaturan saat ini. Kalau mode saat ini `kasir`, tampil
+  peringatan bahwa pesanan baru tidak masuk dapur.
+- Urutan: pesanan `baru` dulu, lalu `dimasak`; di dalam tiap status
+  yang paling lama menunggu tampil pertama. Waktu tunggu dihitung
+  dari `created_at` (RFC3339 UTC dari backend).
+- Update otomatis lewat SSE (`order_created`, `order_status`,
+  `order_paid`, `table_cleared`), dengan muat ulang tiap 30 detik
+  sebagai cadangan. Pesanan yang baru muncul ditandai menonjol selama
+  30 detik. Belum ada bunyi pesanan baru.
+- Tombol mengikuti alur yang disepakati: `baru → dimasak → siap`.
+  Tombol Batal hanya tampil untuk status `baru` dan memakai konfirmasi
+  browser; pembatalan mengembalikan stok lewat backend.

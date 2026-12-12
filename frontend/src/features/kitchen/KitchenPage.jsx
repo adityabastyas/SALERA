@@ -1,0 +1,441 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ApiError,
+  cancelOrder,
+  clearStaffAuth,
+  formatRupiah,
+  getOrders,
+  getSettings,
+  loadStaffAuth,
+  loginStaff,
+  staffEventsUrl,
+  updateOrderStatus,
+} from '../../api/client.js'
+import './KitchenPage.css'
+
+// Tampilan dapur: layar staf di dapur, di rute /kitchen.
+// Harus login dulu (akun admin/kasir dari backend; backend belum punya
+// role dapur sendiri). Setelah login, daftar pesanan dimuat dari
+// GET /api/orders dan diperbarui otomatis lewat SSE (/api/events).
+//
+// Aturan tampilan, sesuai kesepakatan:
+// - Hanya pesanan dengan routing_mode "dapur" atau "keduanya" yang tampil.
+//   Kalau mode pengaturan saat ini "kasir", pesanan baru tidak masuk dapur.
+// - Status berjalan: baru -> dimasak -> siap. Pesanan yang sudah "siap"
+//   hilang dari layar (tetap bisa dibayar di kasir).
+// - Batal hanya selagi status masih "baru"; backend mengembalikan stoknya.
+// - Tidak ada bunyi pesanan baru di langkah ini: pesanan baru ditandai
+//   dengan kartu yang menonjol dan label "Baru masuk".
+
+function statusLabel(status) {
+  if (status === 'baru') return 'Baru Masuk'
+  if (status === 'dimasak') return 'Sedang Dimasak'
+  if (status === 'siap') return 'Siap'
+  if (status === 'batal') return 'Batal'
+  return status
+}
+
+function routingLabel(mode) {
+  if (mode === 'dapur') return 'Ke dapur'
+  if (mode === 'kasir') return 'Ke kasir'
+  return 'Ke dapur dan kasir'
+}
+
+function variantLabel(variant) {
+  if (typeof variant === 'string') return variant
+  if (!variant || typeof variant !== 'object') return ''
+  if (variant.variant && variant.option) return `${variant.variant}: ${variant.option}`
+  return variant.option || variant.name || ''
+}
+
+function minutesSince(createdAt, now) {
+  const ms = now - new Date(createdAt).getTime()
+  if (Number.isNaN(ms) || ms < 0) return 0
+  return Math.floor(ms / 60000)
+}
+
+export default function KitchenPage() {
+  const [auth, setAuth] = useState(loadStaffAuth)
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [loggingIn, setLoggingIn] = useState(false)
+  const [loginError, setLoginError] = useState('')
+
+  const [orders, setOrders] = useState([])
+  const [settings, setSettings] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [actionId, setActionId] = useState(null)
+  const [actionError, setActionError] = useState('')
+  const [newOrderIds, setNewOrderIds] = useState([])
+  const [now, setNow] = useState(() => Date.now())
+  const previousOrderIds = useRef(new Set())
+
+  const loadData = useCallback(async () => {
+    setLoadError('')
+    try {
+      const [ordersData, settingsData] = await Promise.all([getOrders(), getSettings()])
+      // Tandai pesanan yang benar-benar baru muncul di layar ini, supaya
+      // kartunya bisa menonjol sebentar. Pesanan yang sudah ada sebelumnya
+      // tidak ditandai lagi.
+      const freshIds = ordersData
+        .filter((o) => o.status !== 'siap' && !previousOrderIds.current.has(o.id))
+        .map((o) => o.id)
+      previousOrderIds.current = new Set(ordersData.map((o) => o.id))
+      if (freshIds.length > 0) {
+        setNewOrderIds((prev) => [...prev, ...freshIds])
+        window.setTimeout(() => {
+          setNewOrderIds((prev) => prev.filter((id) => !freshIds.includes(id)))
+        }, 30000)
+      }
+      setOrders(ordersData)
+      setSettings(settingsData)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        // Token habis (12 jam) atau tidak valid: kembali ke layar login.
+        clearStaffAuth()
+        setAuth(null)
+        setLoginError('Sesi habis atau token tidak valid. Login lagi.')
+        return
+      }
+      setLoadError(err.message)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!auth) return
+    setLoading(true)
+    loadData().finally(() => setLoading(false))
+    // Cadangan kalau SSE terputus: muat ulang tiap 30 detik.
+    // SSE sendiri reconnect otomatis, jadi ini hanya jaring pengaman.
+    const poll = window.setInterval(loadData, 30000)
+    return () => window.clearInterval(poll)
+  }, [auth, loadData])
+
+  useEffect(() => {
+    if (!auth) return
+    const url = staffEventsUrl()
+    if (!url) return
+    const source = new EventSource(url)
+    const onEvent = () => loadData()
+    source.addEventListener('order_created', onEvent)
+    source.addEventListener('order_status', onEvent)
+    source.addEventListener('order_paid', onEvent)
+    source.addEventListener('table_cleared', onEvent)
+    return () => source.close()
+  }, [auth, loadData])
+
+  // Jam "menit lalu" diperbarui tiap 30 detik, tanpa memanggil API.
+  useEffect(() => {
+    const tick = window.setInterval(() => setNow(Date.now()), 30000)
+    return () => window.clearInterval(tick)
+  }, [])
+
+  const visibleOrders = useMemo(() => {
+    // Sembunyikan yang sudah siap dan yang routing-nya hanya ke kasir.
+    // Kalau pengaturan saat ini "kasir", dapur tidak menampilkan pesanan
+    // apa pun yang baru (pesanan lama yang routing-nya dapur/keduanya
+    // tetap tampil sampai selesai, supaya tidak hilang di tengah jalan).
+    const list = orders.filter((o) => o.status !== 'siap' && o.routing_mode !== 'kasir')
+    // Pesanan baru dulu, lalu yang sedang dimasak; di dalam tiap status
+    // yang paling lama menunggu tampil pertama.
+    const rank = { baru: 0, dimasak: 1 }
+    return [...list].sort((a, b) => {
+      const byStatus = (rank[a.status] ?? 2) - (rank[b.status] ?? 2)
+      if (byStatus !== 0) return byStatus
+      return new Date(a.created_at) - new Date(b.created_at)
+    })
+  }, [orders])
+
+  const counts = useMemo(
+    () => ({
+      baru: visibleOrders.filter((o) => o.status === 'baru').length,
+      dimasak: visibleOrders.filter((o) => o.status === 'dimasak').length,
+    }),
+    [visibleOrders],
+  )
+
+  async function handleLogin(event) {
+    event.preventDefault()
+    setLoggingIn(true)
+    setLoginError('')
+    try {
+      const nextAuth = await loginStaff({ username: username.trim(), password })
+      setAuth(nextAuth)
+      setPassword('')
+    } catch (err) {
+      setLoginError(err.message)
+    } finally {
+      setLoggingIn(false)
+    }
+  }
+
+  function handleLogout() {
+    clearStaffAuth()
+    setAuth(null)
+    setOrders([])
+    setSettings(null)
+    setLoginError('')
+    previousOrderIds.current = new Set()
+  }
+
+  async function changeStatus(order, status) {
+    setActionId(order.id)
+    setActionError('')
+    try {
+      await updateOrderStatus(order.id, status)
+      await loadData()
+    } catch (err) {
+      setActionError(err.message)
+    } finally {
+      setActionId(null)
+    }
+  }
+
+  async function handleCancel(order) {
+    const ok = window.confirm(
+      `Batalkan pesanan ${order.bill_code} (Meja ${order.table_number})? Stoknya akan dikembalikan.`,
+    )
+    if (!ok) return
+    setActionId(order.id)
+    setActionError('')
+    try {
+      await cancelOrder(order.id)
+      await loadData()
+    } catch (err) {
+      setActionError(err.message)
+    } finally {
+      setActionId(null)
+    }
+  }
+
+  if (!auth) {
+    return (
+      <div className="kitchen-page">
+        <header className="kitchen-topbar">
+          <div className="kitchen-topbar-inner">
+            <span className="kitchen-brand">Salera</span>
+            <nav className="kitchen-nav" aria-label="Tampilan">
+              <a className="kitchen-nav-item" href="/order">
+                Pelanggan
+              </a>
+              <span className="kitchen-nav-item kitchen-nav-item--active">Dapur</span>
+              <span className="kitchen-nav-item" title="Menyusul di Tahap 3 berikutnya">
+                Kasir
+              </span>
+              <span className="kitchen-nav-item" title="Menyusul di Tahap 3 berikutnya">
+                Admin
+              </span>
+            </nav>
+          </div>
+        </header>
+        <main className="kitchen-main kitchen-main--narrow">
+          <section className="login-card">
+            <h1>Login Dapur</h1>
+            <p className="muted">
+              Layar dapur memakai akun staf dari backend (admin atau kasir).
+              Sesi berlaku 12 jam di layar ini; keluar dengan tombol Keluar
+              kalau layar dipakai bergantian.
+            </p>
+            <form onSubmit={handleLogin}>
+              <label className="field">
+                <span>Username</span>
+                <input
+                  type="text"
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>Password</span>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+              </label>
+              {loginError && (
+                <p className="alert alert--error" role="alert">
+                  {loginError}
+                </p>
+              )}
+              <button type="submit" className="login-button" disabled={loggingIn}>
+                {loggingIn ? 'Masuk…' : 'Masuk'}
+              </button>
+            </form>
+          </section>
+        </main>
+      </div>
+    )
+  }
+
+  return (
+    <div className="kitchen-page">
+      <header className="kitchen-topbar">
+        <div className="kitchen-topbar-inner">
+          <span className="kitchen-brand">Salera</span>
+          <nav className="kitchen-nav" aria-label="Tampilan">
+            <a className="kitchen-nav-item" href="/order">
+              Pelanggan
+            </a>
+            <span className="kitchen-nav-item kitchen-nav-item--active">Dapur</span>
+            <span className="kitchen-nav-item" title="Menyusul di Tahap 3 berikutnya">
+              Kasir
+            </span>
+            <span className="kitchen-nav-item" title="Menyusul di Tahap 3 berikutnya">
+              Admin
+            </span>
+          </nav>
+          <div className="kitchen-user">
+            <span className="muted small">
+              {auth.user.username} ({auth.user.role})
+            </span>
+            <button type="button" className="logout-button" onClick={handleLogout}>
+              Keluar
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="kitchen-main">
+        <div className="kitchen-head">
+          <div>
+            <h1>Layar Dapur</h1>
+            <p className="muted">
+              {counts.baru} baru masuk · {counts.dimasak} sedang dimasak · Pesanan
+              yang sudah Siap hilang dari layar ini dan menunggu pembayaran di
+              kasir.
+            </p>
+          </div>
+          <button type="button" className="refresh-button" onClick={loadData} disabled={loading}>
+            {loading ? 'Memuat…' : 'Muat ulang'}
+          </button>
+        </div>
+
+        {settings?.routing_mode === 'kasir' && (
+          <p className="alert alert--warning" role="status">
+            Mode pengiriman saat ini: Kasir Saja. Pesanan baru tidak masuk ke
+            dapur sampai mode diubah di pengaturan (admin).
+          </p>
+        )}
+        {settings && settings.routing_mode !== 'kasir' && (
+          <p className="muted small">
+            Mode pengiriman: {routingLabel(settings.routing_mode)} · Update
+            otomatis saat ada pesanan baru (SSE).
+          </p>
+        )}
+
+        {loadError && (
+          <div className="alert alert--error" role="alert">
+            <p>{loadError}</p>
+            <button type="button" onClick={loadData}>
+              Coba lagi
+            </button>
+          </div>
+        )}
+        {actionError && (
+          <p className="alert alert--error" role="alert">
+            {actionError}
+          </p>
+        )}
+
+        {loading && orders.length === 0 && <p className="status-text">Memuat pesanan…</p>}
+
+        {!loading && !loadError && visibleOrders.length === 0 && (
+          <section className="kitchen-empty">
+            <h2>Tidak ada pesanan untuk dapur</h2>
+            <p className="muted">
+              Layar akan terisi sendiri begitu pelanggan checkout dari HP-nya.
+              Coba pesan dari tampilan pelanggan di meja lain, atau periksa
+              mode pengiriman di atas.
+            </p>
+          </section>
+        )}
+
+        <div className="order-grid">
+          {visibleOrders.map((order) => {
+            const waiting = minutesSince(order.created_at, now)
+            const isNew = newOrderIds.includes(order.id)
+            const busy = actionId === order.id
+            return (
+              <article
+                key={order.id}
+                className={`order-card order-card--${order.status}${isNew ? ' order-card--fresh' : ''}`}
+              >
+                <div className="order-card-head">
+                  <span className="table-badge">Meja {order.table_number}</span>
+                  <span className={`status-chip status-chip--${order.status}`}>
+                    {statusLabel(order.status)}
+                  </span>
+                </div>
+                <p className="order-meta">
+                  {order.bill_code} · {routingLabel(order.routing_mode)} ·{' '}
+                  {waiting <= 0 ? 'baru saja' : `${waiting} menit lalu`}
+                  {isNew && ' · Baru masuk'}
+                </p>
+                <ul className="order-items">
+                  {order.items.map((item) => (
+                    <li key={item.id} className="order-item">
+                      <span className="order-item-qty">{item.qty}×</span>
+                      <span className="order-item-main">
+                        <strong>{item.name}</strong>
+                        {(item.variants || []).map(variantLabel).filter(Boolean).map((label) => (
+                          <span key={label} className="order-item-variant">
+                            {label}
+                          </span>
+                        ))}
+                        {item.note && (
+                          <span className="order-item-note">Catatan: {item.note}</span>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {order.note && <p className="order-note">Catatan pesanan: {order.note}</p>}
+                <p className="order-total muted small">
+                  Total tagihan: {formatRupiah(order.total)}
+                </p>
+                <div className="order-actions">
+                  {order.status === 'baru' && (
+                    <button
+                      type="button"
+                      className="cook-button"
+                      disabled={busy}
+                      onClick={() => changeStatus(order, 'dimasak')}
+                    >
+                      {busy ? 'Menyimpan…' : 'Mulai Masak'}
+                    </button>
+                  )}
+                  {order.status === 'dimasak' && (
+                    <button
+                      type="button"
+                      className="ready-button"
+                      disabled={busy}
+                      onClick={() => changeStatus(order, 'siap')}
+                    >
+                      {busy ? 'Menyimpan…' : 'Siap'}
+                    </button>
+                  )}
+                  {order.status === 'baru' && (
+                    <button
+                      type="button"
+                      className="cancel-button"
+                      disabled={busy}
+                      onClick={() => handleCancel(order)}
+                    >
+                      Batalkan
+                    </button>
+                  )}
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      </main>
+    </div>
+  )
+}

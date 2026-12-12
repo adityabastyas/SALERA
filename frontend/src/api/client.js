@@ -1,6 +1,10 @@
 // Satu tempat untuk semua panggilan API backend Salera.
-// Pelanggan tidak login, jadi tidak ada token di sini. Endpoint staf
-// (tagihan, settings, SSE) sengaja tidak dipakai di tampilan pelanggan.
+// Pelanggan tidak login, jadi tidak ada token di fungsi publik di atas.
+// Fungsi staf di bawah memakai token JWT dari login (POST /api/auth/login):
+// backend hanya punya role admin dan kasir, jadi layar dapur/kasir/admin
+// login dengan salah satu akun itu. Token berlaku 12 jam (lihat
+// internal/auth/auth.go) dan disimpan di localStorage supaya layar dapur
+// tetap login kalau halaman di-refresh. Tombol Keluar menghapusnya.
 
 // Alamat backend dibaca dari .env frontend (VITE_API_BASE_URL).
 // Kalau .env tidak ada, pakai default http://localhost:8080.
@@ -63,4 +67,85 @@ export function createOrder({ tableId, items, note = '' }) {
 // Uang dalam Rupiah, integer (backend tidak memakai float).
 export function formatRupiah(amount) {
   return 'Rp' + Number(amount || 0).toLocaleString('id-ID')
+}
+
+// --- Auth & endpoint staf (dapur, kasir, admin) ---
+
+const STAFF_AUTH_KEY = 'salera:staff:auth'
+
+export function loadStaffAuth() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STAFF_AUTH_KEY))
+    if (parsed && parsed.token && parsed.user) return parsed
+  } catch {
+    // Data rusak: anggap belum login.
+  }
+  return null
+}
+
+export function saveStaffAuth(auth) {
+  localStorage.setItem(STAFF_AUTH_KEY, JSON.stringify(auth))
+}
+
+export function clearStaffAuth() {
+  localStorage.removeItem(STAFF_AUTH_KEY)
+}
+
+// Login staf. Mengembalikan {token, user} dan menyimpannya.
+export async function loginStaff({ username, password }) {
+  const data = await request('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  })
+  const auth = { token: data.token, user: data.user }
+  saveStaffAuth(auth)
+  return auth
+}
+
+async function staffRequest(path, options = {}) {
+  const auth = loadStaffAuth()
+  if (!auth) {
+    throw new ApiError('Login dulu: sesi staf belum ada.', 401)
+  }
+  return request(path, {
+    ...options,
+    headers: { Authorization: `Bearer ${auth.token}`, ...(options.headers || {}) },
+  })
+}
+
+// Daftar pesanan aktif (baru/dimasak/siap) untuk staf.
+// Penyaringan routing_mode dilakukan di frontend: dapur menyembunyikan
+// order dengan routing_mode "kasir" dan yang sudah "siap" (lihat KitchenPage).
+export function getOrders() {
+  return staffRequest('/api/orders')
+}
+
+// Pengaturan saat ini: routing_mode, tax_enabled, tax_percent, tax_label.
+export function getSettings() {
+  return staffRequest('/api/settings')
+}
+
+// Ubah status pesanan. Transisi yang diizinkan backend:
+// baru -> dimasak, baru -> siap, dimasak -> siap.
+export function updateOrderStatus(id, status) {
+  return staffRequest(`/api/orders/${id}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  })
+}
+
+// Batalkan pesanan, hanya selagi status masih "baru".
+// Backend mengembalikan stok yang sudah dikurangi.
+export function cancelOrder(id) {
+  return staffRequest(`/api/orders/${id}/cancel`, { method: 'POST' })
+}
+
+// URL SSE untuk layar staf. EventSource di browser tidak bisa set header
+// Authorization, jadi token dikirim lewat query ?token= (didukung backend
+// di parseBearer). Event: order_created, order_status, order_paid,
+// table_cleared.
+export function staffEventsUrl() {
+  const auth = loadStaffAuth()
+  if (!auth) return null
+  return `${API_BASE_URL}/api/events?token=${encodeURIComponent(auth.token)}`
 }

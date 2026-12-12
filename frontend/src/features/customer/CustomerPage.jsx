@@ -284,9 +284,9 @@ export default function CustomerPage() {
           <span className="brand">Salera</span>
           <nav className="topbar-nav" aria-label="Tampilan">
             <span className="topbar-nav-item topbar-nav-item--active">Pelanggan</span>
-            <span className="topbar-nav-item" title="Menyusul di Tahap 3 berikutnya">
+            <a className="topbar-nav-item" href="/kitchen">
               Dapur
-            </span>
+            </a>
             <span className="topbar-nav-item" title="Menyusul di Tahap 3 berikutnya">
               Kasir
             </span>
