@@ -1,0 +1,527 @@
+package handlers
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"salera-backend/internal/db"
+)
+
+// Model pesanan.
+
+type OrderItem struct {
+	ID            int64  `json:"id"`
+	MenuID        int64  `json:"menu_id"`
+	Name          string `json:"name"`
+	PriceSnapshot int    `json:"price_snapshot"`
+	Qty           int    `json:"qty"`
+	Variants      []any  `json:"variants"`
+	Note          string `json:"note"`
+	Subtotal      int    `json:"subtotal"`
+}
+
+type Order struct {
+	ID          int64       `json:"id"`
+	BillCode    string      `json:"bill_code"`
+	TableID     int64       `json:"table_id"`
+	TableNumber int         `json:"table_number"`
+	Source      string      `json:"source"`
+	Status      string      `json:"status"`
+	Subtotal    int         `json:"subtotal"`
+	TaxPercent  int         `json:"tax_percent"`
+	TaxEnabled  bool        `json:"tax_enabled"`
+	TaxAmount   int         `json:"tax_amount"`
+	Total       int         `json:"total"`
+	Note        string      `json:"note"`
+	CreatedAt   string      `json:"created_at"`
+	PaidAt      *string     `json:"paid_at"`
+	RoutingMode string      `json:"routing_mode"`
+	Items       []OrderItem `json:"items"`
+}
+
+// Input item pesanan dari pelanggan/kasir.
+// variants bisa dikirim sebagai daftar id opsi: "variant_option_ids": [3, 7]
+// atau sebagai daftar objek: "variants": [{"option_id": 3}]
+type orderItemInput struct {
+	MenuID           int64   `json:"menu_id"`
+	Qty              int     `json:"qty"`
+	Note             string  `json:"note"`
+	VariantOptionIDs []int64 `json:"variant_option_ids"`
+	Variants         []struct {
+		OptionID int64 `json:"option_id"`
+	} `json:"variants"`
+}
+
+func (in orderItemInput) optionIDs() []int64 {
+	ids := append([]int64{}, in.VariantOptionIDs...)
+	for _, v := range in.Variants {
+		if v.OptionID != 0 {
+			ids = append(ids, v.OptionID)
+		}
+	}
+	return ids
+}
+
+type createOrderInput struct {
+	TableID    int64            `json:"table_id"`
+	Items      []orderItemInput `json:"items"`
+	Note       string           `json:"note"`
+	TaxPercent *int             `json:"tax_percent"`
+	TaxEnabled *bool            `json:"tax_enabled"`
+}
+
+// POST /api/orders — PUBLIK (tanpa login, pelanggan dari QR meja).
+// Satu checkout = satu order. Satu meja boleh punya banyak order (pesan berkali-kali).
+// Setelah checkout pelanggan TIDAK bisa membatalkan; pembatalan hanya oleh
+// staf selagi status masih "baru" (lihat CancelOrder).
+func (s *Server) CreateOrder(w http.ResponseWriter, r *http.Request) {
+	var body createOrderInput
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	order, err := s.createOrder(body, "customer", true)
+	if err != nil {
+		status, msg := orderErr(err)
+		writeError(w, status, msg)
+		return
+	}
+	s.Broker.Publish("order_created", order)
+	writeJSON(w, http.StatusCreated, order)
+}
+
+// POST /api/orders/manual — kasir. Body sama + send_to_kitchen.
+// Kalau send_to_kitchen=false (pesanan dari buku sudah diantar), order dibuat
+// dengan status "siap" supaya tidak muncul di layar dapur, dan siap dibayar.
+func (s *Server) CreateManualOrder(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		createOrderInput
+		SendToKitchen bool `json:"send_to_kitchen"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	order, err := s.createOrder(body.createOrderInput, "kasir_manual", body.SendToKitchen)
+	if err != nil {
+		status, msg := orderErr(err)
+		writeError(w, status, msg)
+		return
+	}
+	s.Broker.Publish("order_created", order)
+	writeJSON(w, http.StatusCreated, order)
+}
+
+// orderErr memetakan error pembuatan order ke status HTTP.
+func orderErr(err error) (int, string) {
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "meja tidak ditemukan"):
+		return http.StatusNotFound, msg
+	case strings.Contains(msg, "stok"), strings.Contains(msg, "menu tidak"),
+		strings.Contains(msg, "tidak aktif"), strings.Contains(msg, "varian"),
+		strings.Contains(msg, "item kosong"), strings.Contains(msg, "qty"):
+		return http.StatusBadRequest, msg
+	default:
+		return http.StatusInternalServerError, msg
+	}
+}
+
+// createOrder adalah inti pembuatan pesanan, dipakai pelanggan & kasir manual.
+// sendToKitchen=false hanya untuk pesanan manual yang langsung siap dibayar.
+func (s *Server) createOrder(body createOrderInput, source string, sendToKitchen bool) (*Order, error) {
+	if body.TableID == 0 || len(body.Items) == 0 {
+		return nil, fmt.Errorf("table_id dan item kosong tidak boleh: isi meja dan minimal 1 menu")
+	}
+
+	// Tax: pakai override dari request kalau ada, kalau tidak pakai settings.
+	enabled, percent, _ := s.taxSettings()
+	if body.TaxEnabled != nil {
+		enabled = *body.TaxEnabled
+	}
+	if body.TaxPercent != nil {
+		if *body.TaxPercent < 0 || *body.TaxPercent > 100 {
+			return nil, fmt.Errorf("tax_percent harus 0-100")
+		}
+		percent = *body.TaxPercent
+	}
+
+	// Ulangi sampai bill_code unik (jarang bentrok, tapi aman untuk demo).
+	for attempt := 0; attempt < 5; attempt++ {
+		order, err := s.createOrderOnce(body, source, sendToKitchen, enabled, percent)
+		if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+			continue
+		}
+		return order, err
+	}
+	return nil, fmt.Errorf("gagal membuat bill_code unik, coba lagi")
+}
+
+func (s *Server) createOrderOnce(body createOrderInput, source string, sendToKitchen bool, taxEnabled bool, taxPercent int) (*Order, error) {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	// 1. Meja harus ada.
+	var tableNumber int
+	if err := tx.QueryRow("SELECT number FROM tables WHERE id = ?", body.TableID).Scan(&tableNumber); err == sql.ErrNoRows {
+		return nil, fmt.Errorf("meja tidak ditemukan")
+	} else if err != nil {
+		return nil, err
+	}
+
+	// 2. Nomor bill: SLR-<nomor meja>-<urutan pesanan meja itu, 3 digit>.
+	var count int
+	_ = tx.QueryRow("SELECT COUNT(*) FROM orders WHERE table_id = ?", body.TableID).Scan(&count)
+	billCode := fmt.Sprintf("SLR-%d-%03d", tableNumber, count+1)
+
+	// 3. Hitung harga tiap item + cek stok + validasi varian.
+	type preparedItem struct {
+		input     orderItemInput
+		name      string
+		unitPrice int
+		subtotal  int
+		variants  []map[string]any
+	}
+	prepared := []preparedItem{}
+	subtotal := 0
+	for _, item := range body.Items {
+		if item.Qty <= 0 {
+			return nil, fmt.Errorf("qty harus lebih dari 0")
+		}
+		var menu struct {
+			Name   string
+			Price  int
+			Stock  int
+			Active int
+		}
+		err := tx.QueryRow("SELECT name, price, stock, is_active FROM menu_items WHERE id = ?",
+			item.MenuID).Scan(&menu.Name, &menu.Price, &menu.Stock, &menu.Active)
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("menu tidak ditemukan (id %d)", item.MenuID)
+		} else if err != nil {
+			return nil, err
+		}
+		if menu.Active == 0 {
+			return nil, fmt.Errorf("menu %s sudah tidak aktif", menu.Name)
+		}
+		// Stok: hanya dicek kalau dilacak (stock >= 0). stock 0 = habis.
+		if menu.Stock >= 0 {
+			if menu.Stock == 0 {
+				return nil, fmt.Errorf("stok %s habis", menu.Name)
+			}
+			if item.Qty > menu.Stock {
+				return nil, fmt.Errorf("stok %s hanya sisa %d", menu.Name, menu.Stock)
+			}
+		}
+
+		unitPrice := menu.Price
+		var variantList []map[string]any
+		for _, optID := range item.optionIDs() {
+			var opt struct {
+				VariantName string
+				OptionName  string
+				Delta       int
+				MenuID      int64
+			}
+			err := tx.QueryRow(
+				`SELECT v.name, vo.name, vo.price_delta, v.menu_id
+				 FROM variant_options vo JOIN variants v ON v.id = vo.variant_id
+				 WHERE vo.id = ?`, optID,
+			).Scan(&opt.VariantName, &opt.OptionName, &opt.Delta, &opt.MenuID)
+			if err == sql.ErrNoRows {
+				return nil, fmt.Errorf("varian tidak ditemukan (option id %d)", optID)
+			} else if err != nil {
+				return nil, err
+			}
+			if opt.MenuID != item.MenuID {
+				return nil, fmt.Errorf("varian %s bukan varian dari %s", opt.OptionName, menu.Name)
+			}
+			unitPrice += opt.Delta
+			variantList = append(variantList, map[string]any{
+				"variant": opt.VariantName, "option": opt.OptionName, "price_delta": opt.Delta,
+			})
+		}
+		if variantList == nil {
+			variantList = []map[string]any{}
+		}
+		itemSubtotal := unitPrice * item.Qty
+		subtotal += itemSubtotal
+		prepared = append(prepared, preparedItem{
+			input: item, name: menu.Name, unitPrice: unitPrice,
+			subtotal: itemSubtotal, variants: variantList,
+		})
+	}
+
+	taxAmount := db.CalcTax(subtotal, taxPercent, taxEnabled)
+	total := subtotal + taxAmount
+	taxEnabledInt := 0
+	if taxEnabled {
+		taxEnabledInt = 1
+	}
+	status := "baru"
+	if source == "kasir_manual" && !sendToKitchen {
+		status = "siap" // sudah diantar (dari buku), langsung siap dibayar
+	}
+
+	now := nowStr()
+	res, err := tx.Exec(
+		`INSERT INTO orders(bill_code, table_id, source, status, subtotal, tax_percent, tax_enabled, tax_amount, total, note, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		billCode, body.TableID, source, status, subtotal, taxPercent, taxEnabledInt, taxAmount, total, body.Note, now)
+	if err != nil {
+		return nil, err
+	}
+	orderID, _ := res.LastInsertId()
+
+	// 4. Simpan item + kurangi stok (hanya yang dilacak).
+	for _, p := range prepared {
+		variantsJSON, _ := json.Marshal(p.variants)
+		if _, err := tx.Exec(
+			`INSERT INTO order_items(order_id, menu_id, name_snapshot, price_snapshot, qty, variants_json, note, subtotal)
+			 VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
+			orderID, p.input.MenuID, p.name, p.unitPrice, p.input.Qty, string(variantsJSON), p.input.Note, p.subtotal); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(
+			"UPDATE menu_items SET stock = stock - ? WHERE id = ? AND stock >= 0",
+			p.input.Qty, p.input.MenuID); err != nil {
+			return nil, err
+		}
+	}
+
+	// 5. Meja jadi terisi.
+	if _, err := tx.Exec("UPDATE tables SET status = 'terisi' WHERE id = ?", body.TableID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	order, err := s.getOrder(orderID)
+	if err != nil {
+		return nil, err
+	}
+	order.RoutingMode = s.routingMode()
+	return order, nil
+}
+
+// getOrder mengambil satu order lengkap dengan item-itemnya.
+func (s *Server) getOrder(id int64) (*Order, error) {
+	var o Order
+	var taxEnabledInt int
+	err := s.DB.QueryRow(
+		`SELECT o.id, o.bill_code, o.table_id, t.number, o.source, o.status, o.subtotal,
+		        o.tax_percent, o.tax_enabled, o.tax_amount, o.total, o.note, o.created_at, o.paid_at
+		 FROM orders o JOIN tables t ON t.id = o.table_id WHERE o.id = ?`, id,
+	).Scan(&o.ID, &o.BillCode, &o.TableID, &o.TableNumber, &o.Source, &o.Status,
+		&o.Subtotal, &o.TaxPercent, &taxEnabledInt, &o.TaxAmount, &o.Total, &o.Note, &o.CreatedAt, &o.PaidAt)
+	if err != nil {
+		return nil, err
+	}
+	o.TaxEnabled = taxEnabledInt == 1
+	o.Items = s.loadOrderItems(id)
+	return &o, nil
+}
+
+func (s *Server) loadOrderItems(orderID int64) []OrderItem {
+	rows, err := s.DB.Query(
+		"SELECT id, menu_id, name_snapshot, price_snapshot, qty, variants_json, note, subtotal FROM order_items WHERE order_id = ? ORDER BY id",
+		orderID)
+	if err != nil {
+		return []OrderItem{}
+	}
+	defer rows.Close()
+	items := []OrderItem{}
+	for rows.Next() {
+		var it OrderItem
+		var variantsJSON string
+		if err := rows.Scan(&it.ID, &it.MenuID, &it.Name, &it.PriceSnapshot, &it.Qty, &variantsJSON, &it.Note, &it.Subtotal); err != nil {
+			continue
+		}
+		_ = json.Unmarshal([]byte(variantsJSON), &it.Variants)
+		if it.Variants == nil {
+			it.Variants = []any{}
+		}
+		items = append(items, it)
+	}
+	return items
+}
+
+// GET /api/orders?status=&table_id= — staf (admin/kasir).
+// Tanpa filter status: hanya pesanan aktif (baru/dimasak/siap).
+func (s *Server) ListOrders(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	query := `SELECT o.id FROM orders o WHERE 1=1`
+	args := []any{}
+	if q.Get("status") != "" {
+		query += " AND o.status = ?"
+		args = append(args, q.Get("status"))
+	} else {
+		query += " AND o.status IN ('baru','dimasak','siap')"
+	}
+	if q.Get("table_id") != "" {
+		query += " AND o.table_id = ?"
+		args = append(args, q.Get("table_id"))
+	}
+	query += " ORDER BY o.created_at ASC"
+	rows, err := s.DB.Query(query, args...)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca pesanan")
+		return
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	orders := []*Order{}
+	for _, id := range ids {
+		if o, err := s.getOrder(id); err == nil {
+			orders = append(orders, o)
+		}
+	}
+	writeJSON(w, http.StatusOK, orders)
+}
+
+// GET /api/orders/{id} — staf.
+func (s *Server) GetOrder(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id pesanan tidak valid")
+		return
+	}
+	o, err := s.getOrder(id)
+	if err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "pesanan tidak ditemukan")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca pesanan")
+		return
+	}
+	writeJSON(w, http.StatusOK, o)
+}
+
+// PATCH /api/orders/{id}/status — staf/dapur. Body: {status: dimasak|siap}
+// Transisi yang diizinkan: baru->dimasak, baru->siap, dimasak->siap.
+// Saat status jadi "siap", dapur tidak lagi menampilkannya (layar kosong).
+func (s *Server) UpdateOrderStatus(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id pesanan tidak valid")
+		return
+	}
+	var body struct {
+		Status string `json:"status"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if body.Status != "dimasak" && body.Status != "siap" {
+		writeError(w, http.StatusBadRequest, "status harus dimasak atau siap")
+		return
+	}
+	var current string
+	err = s.DB.QueryRow("SELECT status FROM orders WHERE id = ?", id).Scan(&current)
+	if err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "pesanan tidak ditemukan")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca pesanan")
+		return
+	}
+	allowed := map[string][]string{
+		"baru":    {"dimasak", "siap"},
+		"dimasak": {"siap"},
+	}
+	ok := false
+	for _, next := range allowed[current] {
+		if next == body.Status {
+			ok = true
+		}
+	}
+	if !ok {
+		writeError(w, http.StatusBadRequest, "tidak bisa mengubah status dari "+current+" ke "+body.Status)
+		return
+	}
+	if _, err := s.DB.Exec("UPDATE orders SET status = ? WHERE id = ?", body.Status, id); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal mengubah status")
+		return
+	}
+	o, _ := s.getOrder(id)
+	s.Broker.Publish("order_status", o)
+	writeJSON(w, http.StatusOK, o)
+}
+
+// POST /api/orders/{id}/cancel — admin/kasir, hanya selagi status "baru".
+// Stok yang sudah dikurangi dikembalikan. Pelanggan tidak bisa membatalkan
+// sendiri setelah checkout (tidak ada endpoint publik untuk ini).
+func (s *Server) CancelOrder(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id pesanan tidak valid")
+		return
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal memulai transaksi")
+		return
+	}
+	defer tx.Rollback()
+	var status string
+	var tableID int64
+	if err := tx.QueryRow("SELECT status, table_id FROM orders WHERE id = ?", id).Scan(&status, &tableID); err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "pesanan tidak ditemukan")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca pesanan")
+		return
+	}
+	if status != "baru" {
+		writeError(w, http.StatusBadRequest, "hanya pesanan baru yang bisa dibatalkan (status sekarang: "+status+")")
+		return
+	}
+	// Kembalikan stok.
+	items, err := tx.Query("SELECT menu_id, qty FROM order_items WHERE order_id = ?", id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca item")
+		return
+	}
+	type it struct{ menuID, qty int64 }
+	var list []it
+	for items.Next() {
+		var x it
+		_ = items.Scan(&x.menuID, &x.qty)
+		list = append(list, x)
+	}
+	items.Close()
+	for _, x := range list {
+		_, _ = tx.Exec("UPDATE menu_items SET stock = stock + ? WHERE id = ? AND stock >= 0", x.qty, x.menuID)
+	}
+	if _, err := tx.Exec("UPDATE orders SET status = 'batal' WHERE id = ?", id); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membatalkan")
+		return
+	}
+	// Kalau tidak ada lagi pesanan aktif di meja itu, meja kembali kosong.
+	var active int
+	_ = tx.QueryRow("SELECT COUNT(*) FROM orders WHERE table_id = ? AND status IN ('baru','dimasak','siap')", tableID).Scan(&active)
+	if active == 0 {
+		_, _ = tx.Exec("UPDATE tables SET status = 'kosong' WHERE id = ?", tableID)
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membatalkan")
+		return
+	}
+	o, _ := s.getOrder(id)
+	s.Broker.Publish("order_status", o)
+	writeJSON(w, http.StatusOK, o)
+}

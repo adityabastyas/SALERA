@@ -1,0 +1,177 @@
+// Salera backend — Stage 2 (tanpa Docker).
+//
+// Jalankan dari folder backend:
+//
+//	go run .
+//
+// Server mendengarkan di PORT (default 8080) dan memakai SQLite di
+// DATABASE_PATH (default salera.db di folder ini). Skema dijalankan
+// otomatis saat start, dan data awal diisi kalau database masih kosong.
+// Semua penjelasan cara jalan ada di README.md.
+package main
+
+import (
+	_ "embed"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"salera-backend/internal/db"
+	"salera-backend/internal/handlers"
+	"salera-backend/internal/sse"
+)
+
+//go:embed migrations/001_schema.sql
+var schemaSQL string
+
+func main() {
+	loadEnvFile(".env") // file .env opsional; kalau tidak ada, pakai environment biasa
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	slog.SetDefault(logger)
+
+	dbPath := getEnv("DATABASE_PATH", "salera.db")
+	conn, err := db.Open(dbPath)
+	if err != nil {
+		logger.Error("gagal membuka database", "path", dbPath, "error", err)
+		os.Exit(1)
+	}
+	defer conn.Close()
+
+	if err := db.Migrate(conn, schemaSQL); err != nil {
+		logger.Error("gagal migrasi database", "error", err)
+		os.Exit(1)
+	}
+	if err := db.Seed(conn); err != nil {
+		logger.Error("gagal seed database", "error", err)
+		os.Exit(1)
+	}
+
+	srv := &handlers.Server{
+		DB:              conn,
+		Broker:          sse.NewBroker(),
+		JWTSecret:       getEnv("JWT_SECRET", "ganti-secret-ini-di-env"),
+		CustomerBaseURL: getEnv("CUSTOMER_BASE_URL", getEnv("PUBLIC_BASE_URL", "http://localhost:5173")),
+	}
+	if srv.JWTSecret == "ganti-secret-ini-di-env" {
+		logger.Warn("JWT_SECRET masih default! Isi JWT_SECRET di .env sebelum dipakai beneran.")
+	}
+
+	mux := http.NewServeMux()
+	registerRoutes(mux, srv)
+
+	port := getEnv("PORT", "8080")
+	addr := ":" + port
+	logger.Info("Salera backend jalan", "addr", addr, "db", dbPath)
+	if err := http.ListenAndServe(addr, corsMiddleware(loggingMiddleware(mux))); err != nil {
+		logger.Error("server berhenti", "error", err)
+		os.Exit(1)
+	}
+}
+
+// registerRoutes mendaftarkan semua endpoint. Pola "GET /api/..." adalah
+// routing bawaan Go 1.22+: method + path dalam satu pola.
+func registerRoutes(mux *http.ServeMux, srv *handlers.Server) {
+	staff := func(h http.HandlerFunc) http.HandlerFunc {
+		return srv.RequireAuth([]string{"admin", "kasir"}, h)
+	}
+	adminOnly := func(h http.HandlerFunc) http.HandlerFunc {
+		return srv.RequireAuth([]string{"admin"}, h)
+	}
+	kasirOnly := func(h http.HandlerFunc) http.HandlerFunc {
+		return srv.RequireAuth([]string{"kasir"}, h)
+	}
+
+	// Publik: pelanggan tidak perlu login untuk lihat menu & pesan.
+	mux.HandleFunc("GET /api/health", srv.Health)
+	mux.HandleFunc("POST /api/auth/login", srv.Login)
+	mux.HandleFunc("GET /api/tables", srv.ListTables)
+	mux.HandleFunc("GET /api/tables/{id}/qr", srv.TableQR)
+	mux.HandleFunc("GET /api/categories", srv.ListCategories)
+	mux.HandleFunc("GET /api/menu", srv.ListMenu)
+	mux.HandleFunc("POST /api/orders", srv.CreateOrder)
+
+	// Staf (admin + kasir): dapur, kasir, pengaturan.
+	mux.HandleFunc("GET /api/me", staff(srv.Me))
+	mux.HandleFunc("GET /api/orders", staff(srv.ListOrders))
+	mux.HandleFunc("GET /api/orders/{id}", staff(srv.GetOrder))
+	mux.HandleFunc("PATCH /api/orders/{id}/status", staff(srv.UpdateOrderStatus))
+	mux.HandleFunc("POST /api/orders/{id}/cancel", staff(srv.CancelOrder))
+	mux.HandleFunc("GET /api/bills", staff(srv.ListBills))
+	mux.HandleFunc("GET /api/bills/{bill_code}", staff(srv.GetBillByCode))
+	mux.HandleFunc("GET /api/tables/{id}/bill", staff(srv.GetTableBill))
+	mux.HandleFunc("POST /api/bills/{bill_code}/pay", staff(srv.PayByBillCode))
+	mux.HandleFunc("POST /api/orders/{id}/pay", staff(srv.PayByOrder))
+	mux.HandleFunc("GET /api/history", staff(srv.History))
+	mux.HandleFunc("GET /api/settings", staff(srv.GetSettings))
+	mux.HandleFunc("GET /api/events", staff(srv.Events))
+
+	// Kasir saja: pesanan manual dari buku.
+	mux.HandleFunc("POST /api/orders/manual", kasirOnly(srv.CreateManualOrder))
+
+	// Admin saja: kelola meja, menu, dan pengaturan.
+	mux.HandleFunc("POST /api/tables", adminOnly(srv.CreateTable))
+	mux.HandleFunc("POST /api/menu", adminOnly(srv.CreateMenu))
+	mux.HandleFunc("PUT /api/menu/{id}", adminOnly(srv.UpdateMenu))
+	mux.HandleFunc("DELETE /api/menu/{id}", adminOnly(srv.DeleteMenu))
+	mux.HandleFunc("PATCH /api/menu/{id}/stock", adminOnly(srv.UpdateStock))
+	mux.HandleFunc("PUT /api/settings", adminOnly(srv.UpdateSettings))
+}
+
+// corsMiddleware mengizinkan frontend React (port lain) memanggil API ini.
+// Untuk demo, semua origin diizinkan. Kalau nanti online, batasi ke domain resto.
+func corsMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// loggingMiddleware mencatat setiap request secara ringkas.
+func loggingMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r)
+		slog.Info("request", "method", r.Method, "path", r.URL.Path)
+	})
+}
+
+// getEnv membaca environment variable, atau default kalau kosong.
+func getEnv(key, def string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return def
+}
+
+// loadEnvFile membaca file .env sederhana (KEY=value, tanpa library tambahan).
+// Baris kosong dan baris # komentar dilewati. Variabel yang sudah ada di
+// environment tidak ditimpa.
+func loadEnvFile(path string) {
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return // .env opsional
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(strings.Trim(value, `"'`))
+		if _, exists := os.LookupEnv(key); !exists {
+			_ = os.Setenv(key, value)
+		}
+	}
+}

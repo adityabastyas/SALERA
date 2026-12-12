@@ -1,0 +1,6 @@
+.env
+salera.db
+salera.db-wal
+salera.db-shm
+salera
+salera.exe

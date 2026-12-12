@@ -1,0 +1,162 @@
+// Package handlers: semua endpoint HTTP Salera.
+// Setiap handler membaca/menulis JSON dan SQL polos, tanpa ORM.
+package handlers
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"salera-backend/internal/auth"
+	"salera-backend/internal/db"
+	"salera-backend/internal/sse"
+)
+
+// Server membawa semua yang dibutuhkan handler: database, broker SSE,
+// secret JWT, dan alamat dasar halaman pelanggan (untuk QR meja).
+type Server struct {
+	DB              *sql.DB
+	Broker          *sse.Broker
+	JWTSecret       string
+	CustomerBaseURL string
+}
+
+// userKey adalah kunci context untuk user yang sudah login.
+type userKey struct{}
+
+// AuthUser adalah user yang dibawa di context setelah token diperiksa.
+type AuthUser struct {
+	ID       int64
+	Username string
+	Role     string
+}
+
+// --- Helper JSON ---
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func decodeJSON(r *http.Request, v any) error {
+	defer r.Body.Close()
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20)) // maks 1 MB
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("body JSON tidak valid: %w", err)
+	}
+	return nil
+}
+
+// --- Helper auth ---
+
+// RequireAuth memeriksa token Bearer dan, kalau roles diisi, memeriksa role.
+// Dipakai sebagai pembungkus handler: RequireAuth("admin", handler).
+func (s *Server) RequireAuth(roles []string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		claims, err := s.parseBearer(r)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "login dulu: token tidak ada atau tidak valid")
+			return
+		}
+		if len(roles) > 0 {
+			ok := false
+			for _, role := range roles {
+				if claims.Role == role {
+					ok = true
+				}
+			}
+			if !ok {
+				writeError(w, http.StatusForbidden, "role "+claims.Role+" tidak boleh mengakses ini")
+				return
+			}
+		}
+		// Pastikan user masih ada di database (misalnya belum dihapus admin).
+		var exists int
+		err = s.DB.QueryRow("SELECT COUNT(*) FROM users WHERE id = ?", claims.UserID).Scan(&exists)
+		if err != nil || exists == 0 {
+			writeError(w, http.StatusUnauthorized, "user tidak ditemukan, login ulang")
+			return
+		}
+		ctx := context.WithValue(r.Context(), userKey{}, AuthUser{ID: claims.UserID, Username: claims.Username, Role: claims.Role})
+		next(w, r.WithContext(ctx))
+	}
+}
+
+// parseBearer mengambil token dari header Authorization: Bearer <token>,
+// atau dari query ?token= (untuk SSE/EventSource yang tidak bisa set header).
+func (s *Server) parseBearer(r *http.Request) (*auth.Claims, error) {
+	token := ""
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		token = strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+	}
+	if token == "" {
+		token = r.URL.Query().Get("token")
+	}
+	if token == "" {
+		return nil, fmt.Errorf("token kosong")
+	}
+	return auth.ParseToken(s.JWTSecret, token)
+}
+
+// currentUser mengambil user dari context (sudah pasti ada setelah RequireAuth).
+func currentUser(r *http.Request) AuthUser {
+	u, _ := r.Context().Value(userKey{}).(AuthUser)
+	return u
+}
+
+// --- Helper data umum ---
+
+// taxSettings membaca pengaturan Tax saat ini dari tabel settings.
+func (s *Server) taxSettings() (enabled bool, percent int, label string) {
+	enabled = db.GetSetting(s.DB, "tax_enabled", "1") == "1"
+	percent, _ = strconv.Atoi(db.GetSetting(s.DB, "tax_percent", "10"))
+	label = db.GetSetting(s.DB, "tax_label", "Tax")
+	if label == "" {
+		label = "Tax"
+	}
+	return
+}
+
+// routingMode membaca mode kirim pesanan: dapur | kasir | keduanya.
+func (s *Server) routingMode() string {
+	m := db.GetSetting(s.DB, "routing_mode", "keduanya")
+	if m != "dapur" && m != "kasir" && m != "keduanya" {
+		return "keduanya"
+	}
+	return m
+}
+
+// customerURL membuat URL halaman pelanggan untuk satu nomor meja.
+// URL inilah yang dikodekan ke dalam QR di tiap meja.
+func (s *Server) customerURL(tableNumber int) string {
+	base := strings.TrimRight(s.CustomerBaseURL, "/")
+	return fmt.Sprintf("%s/order?table=%d", base, tableNumber)
+}
+
+// pathID mengambil {id} dari pola route Go 1.22, misal /api/orders/{id}.
+func pathID(r *http.Request, name string) (int64, error) {
+	return strconv.ParseInt(r.PathValue(name), 10, 64)
+}
+
+// queryInt membaca query ?x= angka, atau default kalau kosong/tidak valid.
+func queryInt(r *http.Request, name string, def int) int {
+	v := r.URL.Query().Get(name)
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return def
+	}
+	return n
+}

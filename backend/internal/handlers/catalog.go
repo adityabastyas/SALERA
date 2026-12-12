@@ -1,0 +1,423 @@
+package handlers
+
+import (
+	"database/sql"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/skip2/go-qrcode"
+)
+
+// Model katalog yang dikirim sebagai JSON.
+
+type Table struct {
+	ID     int64  `json:"id"`
+	Number int    `json:"number"`
+	Name   string `json:"name"`
+	QRCode string `json:"qr_code"` // URL halaman pelanggan untuk meja ini
+	Status string `json:"status"`  // kosong | terisi
+}
+
+type Category struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	SortOrder int    `json:"sort_order"`
+}
+
+type VariantOption struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	PriceDelta int    `json:"price_delta"`
+}
+
+type Variant struct {
+	ID      int64           `json:"id"`
+	Name    string          `json:"name"`
+	Options []VariantOption `json:"options"`
+}
+
+type MenuItem struct {
+	ID          int64     `json:"id"`
+	CategoryID  int64     `json:"category_id"`
+	Category    string    `json:"category"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Price       int       `json:"price"`
+	ImageURL    string    `json:"image_url"`
+	Stock       int       `json:"stock"` // -1 = tidak dilacak
+	IsActive    bool      `json:"is_active"`
+	Variants    []Variant `json:"variants"`
+}
+
+// --- Meja ---
+
+// GET /api/tables — publik (pelanggan perlu tahu meja mana yang ada).
+func (s *Server) ListTables(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.DB.Query("SELECT id, number, name, status FROM tables ORDER BY number")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca meja")
+		return
+	}
+	defer rows.Close()
+	tables := []Table{}
+	for rows.Next() {
+		var t Table
+		if err := rows.Scan(&t.ID, &t.Number, &t.Name, &t.Status); err != nil {
+			writeError(w, http.StatusInternalServerError, "gagal membaca meja")
+			return
+		}
+		t.QRCode = s.customerURL(t.Number)
+		tables = append(tables, t)
+	}
+	writeJSON(w, http.StatusOK, tables)
+}
+
+// POST /api/tables — admin. Body: {number, name?}.
+// Admin boleh menambah meja kapan saja, tanpa jumlah meja yang tetap.
+func (s *Server) CreateTable(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Number int    `json:"number"`
+		Name   string `json:"name"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if body.Number <= 0 {
+		writeError(w, http.StatusBadRequest, "number meja harus lebih dari 0")
+		return
+	}
+	if body.Name == "" {
+		body.Name = fmt.Sprintf("Meja %d", body.Number)
+	}
+	now := nowStr()
+	res, err := s.DB.Exec(
+		"INSERT INTO tables(number, name, qr_code, status, created_at) VALUES(?, ?, ?, 'kosong', ?)",
+		body.Number, body.Name, s.customerURL(body.Number), now)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			writeError(w, http.StatusConflict, "nomor meja sudah ada")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "gagal menambah meja")
+		return
+	}
+	id, _ := res.LastInsertId()
+	writeJSON(w, http.StatusCreated, Table{ID: id, Number: body.Number, Name: body.Name, QRCode: s.customerURL(body.Number), Status: "kosong"})
+}
+
+// GET /api/tables/{id}/qr — publik. Mengembalikan gambar PNG QR meja.
+// QR-nya mengkodekan URL halaman pelanggan, misal http://localhost:5173/order?table=5
+func (s *Server) TableQR(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id meja tidak valid")
+		return
+	}
+	var number int
+	if err := s.DB.QueryRow("SELECT number FROM tables WHERE id = ?", id).Scan(&number); err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "meja tidak ditemukan")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca meja")
+		return
+	}
+	png, err := qrcode.Encode(s.customerURL(number), qrcode.Medium, 256)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membuat QR")
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(png)
+}
+
+// --- Kategori & Menu ---
+
+// GET /api/categories — publik.
+func (s *Server) ListCategories(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.DB.Query("SELECT id, name, sort_order FROM categories ORDER BY sort_order, name")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca kategori")
+		return
+	}
+	defer rows.Close()
+	cats := []Category{}
+	for rows.Next() {
+		var c Category
+		if err := rows.Scan(&c.ID, &c.Name, &c.SortOrder); err != nil {
+			writeError(w, http.StatusInternalServerError, "gagal membaca kategori")
+			return
+		}
+		cats = append(cats, c)
+	}
+	writeJSON(w, http.StatusOK, cats)
+}
+
+// GET /api/menu?category_id=&q= — publik. Default hanya menu aktif.
+// ?all=1 menampilkan juga menu nonaktif (untuk admin).
+func (s *Server) ListMenu(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	query := `SELECT m.id, m.category_id, c.name, m.name, m.description, m.price, m.image_url, m.stock, m.is_active
+		FROM menu_items m JOIN categories c ON c.id = m.category_id WHERE 1=1`
+	args := []any{}
+	if q.Get("category_id") != "" {
+		query += " AND m.category_id = ?"
+		args = append(args, q.Get("category_id"))
+	}
+	if q.Get("category") != "" {
+		query += " AND c.name = ?"
+		args = append(args, q.Get("category"))
+	}
+	if q.Get("q") != "" {
+		query += " AND (m.name LIKE ? OR m.description LIKE ?)"
+		like := "%" + q.Get("q") + "%"
+		args = append(args, like, like)
+	}
+	if q.Get("all") != "1" {
+		query += " AND m.is_active = 1"
+	}
+	query += " ORDER BY c.sort_order, m.name"
+
+	rows, err := s.DB.Query(query, args...)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca menu")
+		return
+	}
+	items := []MenuItem{}
+	for rows.Next() {
+		var it MenuItem
+		var active int
+		if err := rows.Scan(&it.ID, &it.CategoryID, &it.Category, &it.Name, &it.Description, &it.Price, &it.ImageURL, &it.Stock, &active); err != nil {
+			writeError(w, http.StatusInternalServerError, "gagal membaca menu")
+			rows.Close()
+			return
+		}
+		it.IsActive = active == 1
+		items = append(items, it)
+	}
+	rows.Close()
+	// Varian diambil SETELAH rows ditutup: koneksi SQLite dibatasi 1,
+	// query bersarang selagi rows terbuka akan deadlock.
+	for i := range items {
+		items[i].Variants = s.loadVariants(items[i].ID)
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+// loadVariants mengambil varian + opsi untuk satu menu.
+// Opsi diambil setelah rows varian ditutup (hindari query bersarang
+// selagi rows terbuka, karena koneksi SQLite dibatasi 1).
+func (s *Server) loadVariants(menuID int64) []Variant {
+	rows, err := s.DB.Query("SELECT id, name FROM variants WHERE menu_id = ? ORDER BY id", menuID)
+	if err != nil {
+		return []Variant{}
+	}
+	variants := []Variant{}
+	for rows.Next() {
+		var v Variant
+		if err := rows.Scan(&v.ID, &v.Name); err != nil {
+			continue
+		}
+		variants = append(variants, v)
+	}
+	rows.Close()
+	for i := range variants {
+		variants[i].Options = []VariantOption{}
+		orows, err := s.DB.Query("SELECT id, name, price_delta FROM variant_options WHERE variant_id = ? ORDER BY id", variants[i].ID)
+		if err != nil {
+			continue
+		}
+		for orows.Next() {
+			var o VariantOption
+			if err := orows.Scan(&o.ID, &o.Name, &o.PriceDelta); err == nil {
+				variants[i].Options = append(variants[i].Options, o)
+			}
+		}
+		orows.Close()
+	}
+	return variants
+}
+
+type menuInput struct {
+	CategoryID  int64  `json:"category_id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Price       int    `json:"price"`
+	ImageURL    string `json:"image_url"`
+	Stock       *int   `json:"stock"`
+	IsActive    *bool  `json:"is_active"`
+	Variants    []struct {
+		Name    string `json:"name"`
+		Options []struct {
+			Name       string `json:"name"`
+			PriceDelta int    `json:"price_delta"`
+		} `json:"options"`
+	} `json:"variants"`
+}
+
+// POST /api/menu — admin.
+func (s *Server) CreateMenu(w http.ResponseWriter, r *http.Request) {
+	var body menuInput
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if body.Name == "" || body.CategoryID == 0 || body.Price < 0 {
+		writeError(w, http.StatusBadRequest, "name, category_id, dan price (>=0) wajib diisi")
+		return
+	}
+	stock := -1
+	if body.Stock != nil {
+		stock = *body.Stock
+	}
+	res, err := s.DB.Exec(
+		`INSERT INTO menu_items(category_id, name, description, price, image_url, stock, is_active, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?, 1, ?)`,
+		body.CategoryID, body.Name, body.Description, body.Price, body.ImageURL, stock, nowStr())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal menambah menu")
+		return
+	}
+	id, _ := res.LastInsertId()
+	s.replaceVariants(id, body.Variants)
+	writeJSON(w, http.StatusCreated, map[string]any{"id": id})
+}
+
+// PUT /api/menu/{id} — admin. Field yang tidak dikirim tidak diubah,
+// kecuali variants: kalau dikirim (walau kosong), varian diganti semua.
+func (s *Server) UpdateMenu(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id menu tidak valid")
+		return
+	}
+	var body struct {
+		CategoryID  *int64  `json:"category_id"`
+		Name        *string `json:"name"`
+		Description *string `json:"description"`
+		Price       *int    `json:"price"`
+		ImageURL    *string `json:"image_url"`
+		Stock       *int    `json:"stock"`
+		IsActive    *bool   `json:"is_active"`
+		Variants    *[]struct {
+			Name    string `json:"name"`
+			Options []struct {
+				Name       string `json:"name"`
+				PriceDelta int    `json:"price_delta"`
+			} `json:"options"`
+		} `json:"variants"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	// Update per field dengan SQL terpisah supaya jelas untuk dipelajari.
+	if body.CategoryID != nil {
+		_, _ = s.DB.Exec("UPDATE menu_items SET category_id = ? WHERE id = ?", *body.CategoryID, id)
+	}
+	if body.Name != nil {
+		_, _ = s.DB.Exec("UPDATE menu_items SET name = ? WHERE id = ?", *body.Name, id)
+	}
+	if body.Description != nil {
+		_, _ = s.DB.Exec("UPDATE menu_items SET description = ? WHERE id = ?", *body.Description, id)
+	}
+	if body.Price != nil && *body.Price >= 0 {
+		_, _ = s.DB.Exec("UPDATE menu_items SET price = ? WHERE id = ?", *body.Price, id)
+	}
+	if body.ImageURL != nil {
+		_, _ = s.DB.Exec("UPDATE menu_items SET image_url = ? WHERE id = ?", *body.ImageURL, id)
+	}
+	if body.Stock != nil {
+		_, _ = s.DB.Exec("UPDATE menu_items SET stock = ? WHERE id = ?", *body.Stock, id)
+	}
+	if body.IsActive != nil {
+		active := 0
+		if *body.IsActive {
+			active = 1
+		}
+		_, _ = s.DB.Exec("UPDATE menu_items SET is_active = ? WHERE id = ?", active, id)
+	}
+	if body.Variants != nil {
+		// Ubah ke bentuk menuInput agar bisa dipakai ulang.
+		var vs []struct {
+			Name    string `json:"name"`
+			Options []struct {
+				Name       string `json:"name"`
+				PriceDelta int    `json:"price_delta"`
+			} `json:"options"`
+		}
+		for _, v := range *body.Variants {
+			vs = append(vs, v)
+		}
+		s.replaceVariants(id, vs)
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// DELETE /api/menu/{id} — admin. Soft delete: menu dinonaktifkan,
+// supaya snapshot di pesanan lama tetap utuh.
+func (s *Server) DeleteMenu(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id menu tidak valid")
+		return
+	}
+	_, _ = s.DB.Exec("UPDATE menu_items SET is_active = 0 WHERE id = ?", id)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// PATCH /api/menu/{id}/stock — admin. Body: {stock}
+func (s *Server) UpdateStock(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id menu tidak valid")
+		return
+	}
+	var body struct {
+		Stock int `json:"stock"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	_, _ = s.DB.Exec("UPDATE menu_items SET stock = ? WHERE id = ?", body.Stock, id)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (s *Server) replaceVariants(menuID int64, variants any) {
+	// Hapus varian lama, lalu tulis ulang. Sederhana dan aman untuk demo.
+	_, _ = s.DB.Exec("DELETE FROM variant_options WHERE variant_id IN (SELECT id FROM variants WHERE menu_id = ?)", menuID)
+	_, _ = s.DB.Exec("DELETE FROM variants WHERE menu_id = ?", menuID)
+	type opt struct {
+		Name       string `json:"name"`
+		PriceDelta int    `json:"price_delta"`
+	}
+	type variant struct {
+		Name    string `json:"name"`
+		Options []opt  `json:"options"`
+	}
+	// variants datang dalam dua bentuk struct yang identik; normalisasi lewat JSON.
+	raw, err := jsonMarshal(variants)
+	if err != nil {
+		return
+	}
+	var list []variant
+	if err := jsonUnmarshal(raw, &list); err != nil {
+		return
+	}
+	for _, v := range list {
+		if v.Name == "" {
+			continue
+		}
+		res, err := s.DB.Exec("INSERT INTO variants(menu_id, name) VALUES(?, ?)", menuID, v.Name)
+		if err != nil {
+			continue
+		}
+		vid, _ := res.LastInsertId()
+		for _, o := range v.Options {
+			_, _ = s.DB.Exec("INSERT INTO variant_options(variant_id, name, price_delta) VALUES(?, ?, ?)", vid, o.Name, o.PriceDelta)
+		}
+	}
+}

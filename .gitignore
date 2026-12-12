@@ -1,0 +1,28 @@
+# Salera — abaikan file lokal, rahasia, dan hasil build.
+# File ini dibaca dari root repo. Aturan di backend/.gitignore tetap berlaku
+# untuk folder backend, aturan di sini untuk seluruh repo.
+
+# Rahasia dan database lokal — JANGAN di-commit / di-push ke GitHub.
+.env
+.env.local
+*.db
+*.db-wal
+*.db-shm
+
+# Hasil build Go dan React.
+salera
+salera.exe
+backend/salera
+backend/salera.exe
+frontend/dist/
+frontend/build/
+frontend/.vite/
+
+# Dependensi dan cache.
+node_modules/
+frontend/node_modules/
+*.log
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json

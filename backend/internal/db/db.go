@@ -1,0 +1,88 @@
+// Package db: buka koneksi SQLite, jalankan migrasi, dan isi data awal (seed).
+// Semua SQL ditulis polos di sini / di migrations, tanpa ORM, supaya mudah dibaca.
+package db
+
+import (
+	"database/sql"
+	"fmt"
+	"strings"
+
+	_ "modernc.org/sqlite" // driver SQLite murni Go (tanpa CGO)
+)
+
+// Open membuka (atau membuat) file SQLite di path, lalu mengaktifkan foreign key.
+func Open(path string) (*sql.DB, error) {
+	// _pragma: WAL supaya baca/tulis bersamaan lebih aman, busy_timeout supaya
+	// tidak langsung gagal kalau databasenya sedang terkunci sebentar.
+	dsn := fmt.Sprintf("%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)", path)
+	conn, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	// SQLite file lokal: cukup 1 koneksi tulis agar tidak rebutan.
+	conn.SetMaxOpenConns(1)
+	if err := conn.Ping(); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+// Migrate menjalankan file SQL skema. File dipecah per pernyataan (;) karena
+// database/sql tidak selalu menerima banyak pernyataan dalam satu Exec.
+// Baris komentar (--) dihapus dulu per pernyataan, supaya pernyataan pertama
+// yang diawali blok komentar file tidak ikut terbuang.
+func Migrate(conn *sql.DB, schema string) error {
+	for _, stmt := range strings.Split(schema, ";") {
+		var lines []string
+		for _, line := range strings.Split(stmt, "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "--") {
+				continue
+			}
+			lines = append(lines, line)
+		}
+		stmt = strings.TrimSpace(strings.Join(lines, "\n"))
+		if stmt == "" {
+			continue
+		}
+		if _, err := conn.Exec(stmt); err != nil {
+			return fmt.Errorf("migrasi gagal pada %q: %w", truncate(stmt, 60), err)
+		}
+	}
+	return nil
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "..."
+}
+
+// GetSetting membaca satu pengaturan dari tabel settings.
+// Kalau belum ada, kembalikan nilai default yang diberikan.
+func GetSetting(conn *sql.DB, key, def string) string {
+	var value string
+	err := conn.QueryRow("SELECT value FROM settings WHERE key = ?", key).Scan(&value)
+	if err != nil {
+		return def
+	}
+	return value
+}
+
+// SetSetting menyimpan (insert atau update) satu pengaturan.
+func SetSetting(conn *sql.DB, key, value string) error {
+	_, err := conn.Exec(
+		`INSERT INTO settings(key, value) VALUES(?, ?)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
+	return err
+}
+
+// CalcTax menghitung Tax dalam Rupiah (integer, dibulatkan ke Rupiah terdekat).
+// Rumus: round(subtotal * persen / 100). Kalau Tax dimatikan, hasilnya 0.
+func CalcTax(subtotal, percent int, enabled bool) int {
+	if !enabled || percent <= 0 || subtotal <= 0 {
+		return 0
+	}
+	return int((int64(subtotal)*int64(percent) + 50) / 100)
+}

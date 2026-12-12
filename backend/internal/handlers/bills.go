@@ -1,0 +1,348 @@
+package handlers
+
+import (
+	"database/sql"
+	"fmt"
+	"net/http"
+	"time"
+
+	"salera-backend/internal/db"
+)
+
+// Bill adalah tagihan satu meja: gabungan semua order yang belum dibayar
+// di meja itu. Inilah yang dibuka kasir lewat scan barcode struk, atau
+// secara manual lewat daftar tagihan / nomor meja kalau kertasnya hilang.
+type Bill struct {
+	TableID     int64    `json:"table_id"`
+	TableNumber int      `json:"table_number"`
+	BillCode    string   `json:"bill_code"` // kode order terbaru yang belum lunas
+	Orders      []*Order `json:"orders"`
+	Subtotal    int      `json:"subtotal"`
+	TaxPercent  int      `json:"tax_percent"`
+	TaxEnabled  bool     `json:"tax_enabled"`
+	TaxLabel    string   `json:"tax_label"`
+	TaxAmount   int      `json:"tax_amount"`
+	Total       int      `json:"total"`
+}
+
+// computeBill menghitung tagihan meja dari order yang belum lunas.
+// Tax dihitung ulang dari settings saat ini, supaya perubahan Tax oleh admin
+// langsung tercermin sebelum pembayaran. Override kasir diterapkan di PayBill.
+func (s *Server) computeBill(tableID int64) (*Bill, error) {
+	var tableNumber int
+	if err := s.DB.QueryRow("SELECT number FROM tables WHERE id = ?", tableID).Scan(&tableNumber); err != nil {
+		return nil, err
+	}
+	rows, err := s.DB.Query(
+		"SELECT id FROM orders WHERE table_id = ? AND status IN ('baru','dimasak','siap') ORDER BY created_at ASC", tableID)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	bill := &Bill{TableID: tableID, TableNumber: tableNumber, Orders: []*Order{}}
+	for _, id := range ids {
+		o, err := s.getOrder(id)
+		if err != nil {
+			continue
+		}
+		bill.Orders = append(bill.Orders, o)
+		bill.Subtotal += o.Subtotal
+		bill.BillCode = o.BillCode // kode terakhir = yang terbaru
+	}
+	if len(bill.Orders) == 0 {
+		return nil, sql.ErrNoRows
+	}
+	enabled, percent, label := s.taxSettings()
+	bill.TaxEnabled = enabled
+	bill.TaxPercent = percent
+	bill.TaxLabel = label
+	bill.TaxAmount = db.CalcTax(bill.Subtotal, percent, enabled)
+	bill.Total = bill.Subtotal + bill.TaxAmount
+	return bill, nil
+}
+
+// GET /api/bills — kasir/admin. Daftar tagihan belum lunas per meja.
+func (s *Server) ListBills(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.DB.Query(
+		`SELECT DISTINCT table_id FROM orders WHERE status IN ('baru','dimasak','siap') ORDER BY table_id`)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca tagihan")
+		return
+	}
+	var tableIDs []int64
+	for rows.Next() {
+		var tableID int64
+		if err := rows.Scan(&tableID); err == nil {
+			tableIDs = append(tableIDs, tableID)
+		}
+	}
+	rows.Close()
+	bills := []*Bill{}
+	for _, tableID := range tableIDs {
+		if b, err := s.computeBill(tableID); err == nil {
+			bills = append(bills, b)
+		}
+	}
+	writeJSON(w, http.StatusOK, bills)
+}
+
+// GET /api/bills/{bill_code} — kasir/admin. Buka tagihan lewat kode di struk.
+func (s *Server) GetBillByCode(w http.ResponseWriter, r *http.Request) {
+	code := r.PathValue("bill_code")
+	var tableID int64
+	err := s.DB.QueryRow("SELECT table_id FROM orders WHERE bill_code = ?", code).Scan(&tableID)
+	if err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "kode tagihan tidak ditemukan")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca tagihan")
+		return
+	}
+	bill, err := s.computeBill(tableID)
+	if err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "tagihan sudah lunas / tidak ada tagihan belum dibayar di meja ini")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca tagihan")
+		return
+	}
+	writeJSON(w, http.StatusOK, bill)
+}
+
+// GET /api/tables/{id}/bill — kasir/admin. Bayar manual tanpa kertas:
+// kasir cukup pilih meja, tagihan meja itu langsung terbuka.
+func (s *Server) GetTableBill(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id meja tidak valid")
+		return
+	}
+	bill, err := s.computeBill(id)
+	if err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "tidak ada tagihan belum dibayar di meja ini")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca tagihan")
+		return
+	}
+	writeJSON(w, http.StatusOK, bill)
+}
+
+// PayBill membayar SELURUH tagihan satu meja sekaligus.
+// Dipakai oleh POST /api/bills/{bill_code}/pay dan POST /api/orders/{id}/pay.
+func (s *Server) PayBill(w http.ResponseWriter, r *http.Request, tableID int64) {
+	var body struct {
+		AmountPaid int    `json:"amount_paid"`
+		Method     string `json:"method"`
+		TaxPercent *int   `json:"tax_percent"`
+		TaxEnabled *bool  `json:"tax_enabled"`
+		TaxNote    string `json:"tax_note"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	method := body.Method
+	if method == "" {
+		method = "tunai"
+	}
+	if method != "tunai" {
+		writeError(w, http.StatusBadRequest, "saat ini hanya pembayaran tunai yang didukung")
+		return
+	}
+
+	bill, err := s.computeBill(tableID)
+	if err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "tidak ada tagihan belum dibayar di meja ini")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca tagihan")
+		return
+	}
+
+	// Override Tax oleh kasir untuk tagihan ini saja (dicatat di payment).
+	taxEnabled, taxPercent := bill.TaxEnabled, bill.TaxPercent
+	overridden := false
+	if body.TaxEnabled != nil {
+		taxEnabled = *body.TaxEnabled
+		overridden = true
+	}
+	if body.TaxPercent != nil {
+		if *body.TaxPercent < 0 || *body.TaxPercent > 100 {
+			writeError(w, http.StatusBadRequest, "tax_percent harus 0-100")
+			return
+		}
+		taxPercent = *body.TaxPercent
+		overridden = true
+	}
+	taxAmount := db.CalcTax(bill.Subtotal, taxPercent, taxEnabled)
+	total := bill.Subtotal + taxAmount
+
+	if body.AmountPaid < total {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":     "uang kurang",
+			"total":     total,
+			"shortfall": total - body.AmountPaid,
+		})
+		return
+	}
+	change := body.AmountPaid - total
+	taxNote := body.TaxNote
+	if overridden && taxNote == "" {
+		taxNote = fmt.Sprintf("Tax diubah kasir untuk tagihan ini: %d%%, aktif=%v", taxPercent, taxEnabled)
+	}
+
+	tx, err := s.DB.Begin()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal memulai transaksi")
+		return
+	}
+	defer tx.Rollback()
+
+	// Satu baris payment untuk tagihan ini (order_id = order terbaru).
+	latestOrderID := bill.Orders[len(bill.Orders)-1].ID
+	now := nowStr()
+	res, err := tx.Exec(
+		`INSERT INTO payments(order_id, method, subtotal, tax_amount, total, amount_paid, change_amount, cashier_id, tax_percent_used, tax_note, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		latestOrderID, method, bill.Subtotal, taxAmount, total, body.AmountPaid, change,
+		currentUser(r).ID, taxPercent, taxNote, now)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal menyimpan pembayaran")
+		return
+	}
+	paymentID, _ := res.LastInsertId()
+
+	// Semua order di meja itu jadi lunas, meja kembali kosong untuk pelanggan baru.
+	for _, o := range bill.Orders {
+		_, _ = tx.Exec("UPDATE orders SET status = 'lunas', paid_at = ? WHERE id = ?", now, o.ID)
+	}
+	_, _ = tx.Exec("UPDATE tables SET status = 'kosong' WHERE id = ?", tableID)
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal menyimpan pembayaran")
+		return
+	}
+
+	payload := map[string]any{
+		"payment_id": paymentID, "table_id": tableID, "table_number": bill.TableNumber,
+		"bill_code": bill.BillCode, "subtotal": bill.Subtotal, "tax_amount": taxAmount,
+		"total": total, "amount_paid": body.AmountPaid, "change": change,
+		"tax_percent": taxPercent, "tax_enabled": taxEnabled, "tax_note": taxNote,
+	}
+	s.Broker.Publish("order_paid", payload)
+	s.Broker.Publish("table_cleared", map[string]any{"table_id": tableID, "table_number": bill.TableNumber})
+	writeJSON(w, http.StatusOK, payload)
+}
+
+// PayByBillCode: POST /api/bills/{bill_code}/pay
+func (s *Server) PayByBillCode(w http.ResponseWriter, r *http.Request) {
+	code := r.PathValue("bill_code")
+	var tableID int64
+	if err := s.DB.QueryRow("SELECT table_id FROM orders WHERE bill_code = ?", code).Scan(&tableID); err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "kode tagihan tidak ditemukan")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca tagihan")
+		return
+	}
+	s.PayBill(w, r, tableID)
+}
+
+// PayByOrder: POST /api/orders/{id}/pay — membayar tagihan meja dari order itu.
+func (s *Server) PayByOrder(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id pesanan tidak valid")
+		return
+	}
+	var tableID int64
+	if err := s.DB.QueryRow("SELECT table_id FROM orders WHERE id = ?", id).Scan(&tableID); err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "pesanan tidak ditemukan")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca pesanan")
+		return
+	}
+	s.PayBill(w, r, tableID)
+}
+
+// --- History ---
+
+type HistoryRow struct {
+	PaymentID    int64  `json:"payment_id"`
+	BillCode     string `json:"bill_code"`
+	TableNumber  int    `json:"table_number"`
+	Subtotal     int    `json:"subtotal"`
+	TaxAmount    int    `json:"tax_amount"`
+	TaxPercent   int    `json:"tax_percent"`
+	Total        int    `json:"total"`
+	AmountPaid   int    `json:"amount_paid"`
+	ChangeAmount int    `json:"change_amount"`
+	Method       string `json:"method"`
+	Cashier      string `json:"cashier"`
+	TaxNote      string `json:"tax_note"`
+	CreatedAt    string `json:"created_at"`
+}
+
+// GET /api/history?table=&from=&to= — kasir/admin.
+// table = nomor meja, from/to = tanggal YYYY-MM-DD. History tetap ada
+// walau struk kertasnya hilang, dan dipakai untuk bayar manual juga.
+func (s *Server) History(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	query := `SELECT p.id, o.bill_code, t.number, p.subtotal, p.tax_amount, p.tax_percent_used,
+		p.total, p.amount_paid, p.change_amount, p.method, u.username, p.tax_note, p.created_at
+		FROM payments p
+		JOIN orders o ON o.id = p.order_id
+		JOIN tables t ON t.id = o.table_id
+		LEFT JOIN users u ON u.id = p.cashier_id WHERE 1=1`
+	args := []any{}
+	if q.Get("table") != "" {
+		query += " AND t.number = ?"
+		args = append(args, q.Get("table"))
+	}
+	if q.Get("from") != "" {
+		if _, err := time.Parse("2006-01-02", q.Get("from")); err == nil {
+			query += " AND substr(p.created_at, 1, 10) >= ?"
+			args = append(args, q.Get("from"))
+		}
+	}
+	if q.Get("to") != "" {
+		if _, err := time.Parse("2006-01-02", q.Get("to")); err == nil {
+			query += " AND substr(p.created_at, 1, 10) <= ?"
+			args = append(args, q.Get("to"))
+		}
+	}
+	// Batas sederhana supaya history tidak mengirim ribuan baris sekaligus.
+	limit := queryInt(r, "limit", 100)
+	if limit < 1 || limit > 500 {
+		limit = 100
+	}
+	query += " ORDER BY p.created_at DESC LIMIT ?"
+	args = append(args, limit)
+
+	rows, err := s.DB.Query(query, args...)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca history")
+		return
+	}
+	defer rows.Close()
+	out := []HistoryRow{}
+	for rows.Next() {
+		var h HistoryRow
+		var cashier sql.NullString
+		if err := rows.Scan(&h.PaymentID, &h.BillCode, &h.TableNumber, &h.Subtotal, &h.TaxAmount,
+			&h.TaxPercent, &h.Total, &h.AmountPaid, &h.ChangeAmount, &h.Method, &cashier, &h.TaxNote, &h.CreatedAt); err != nil {
+			continue
+		}
+		h.Cashier = cashier.String
+		out = append(out, h)
+	}
+	writeJSON(w, http.StatusOK, out)
+}

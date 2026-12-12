@@ -1,0 +1,245 @@
+# Salera Backend — Stage 2
+
+Backend untuk sistem restoran Salera: pelanggan pesan dari HP lewat QR meja,
+pesanan masuk ke dapur dan kasir, kasir bayar tunai, history tersimpan.
+
+**Stack:** Go (stdlib `net/http` saja, tanpa Gin), SQL polos (tanpa ORM),
+SQLite (`modernc.org/sqlite`, tanpa CGO), bcrypt + JWT, SSE untuk realtime,
+QR meja (`go-qrcode`). **Tanpa Docker** di tahap ini, sengaja.
+
+> Ini data beneran yang tersimpan di file `salera.db`, bukan data contoh
+> seperti di prototype UI. Kalau file `salera.db` dihapus, database dibuat
+> ulang dari nol beserta data awalnya saat server dijalankan lagi.
+
+---
+
+## 1. Yang harus terpasang di komputermu
+
+1. **Go terbaru (1.26 atau lebih baru, sesuai `go.mod`)** — unduh di <https://go.dev/dl>, lalu cek:
+   ```bash
+   go version
+   ```
+2. **Node.js** — hanya kalau mau menjalankan frontend React nanti (tahap 3).
+3. **VS Code** — buka folder `salera` ini. Pasang extension **Go** dari
+   marketplace VS Code supaya ada autocomplete dan error yang jelas.
+
+Tidak perlu install database terpisah. SQLite sudah ikut di dalam program Go.
+
+## 2. Cara menjalankan (di VS Code)
+
+Buka terminal di VS Code (`Terminal > New Terminal`), pastikan kamu ada di
+folder `backend`, lalu:
+
+```bash
+cd backend
+
+# Pertama kali saja: unduh library yang dipakai (butuh internet sekali)
+go mod tidy
+
+# Jalankan server
+go run .
+```
+
+Kalau berhasil, terminal menampilkan kurang lebih:
+
+```
+Salera backend jalan addr=":8080" db="salera.db"
+```
+
+Coba buka di browser: <http://localhost:8080/api/health>
+Harusnya muncul: `{"status":"ok","service":"salera-backend","version":"0.1.0"}`
+
+Berhentikan server dengan `Ctrl+C` di terminal.
+
+### Pengaturan (.env)
+
+Salin `.env.example` menjadi `.env`, lalu ubah `JWT_SECRET` dengan teks acak
+yang panjang. Kalau `.env` tidak ada, server tetap jalan dengan nilai default,
+tapi ada peringatan di terminal. Jangan pakai secret default untuk resto beneran.
+
+| Variabel | Default | Artinya |
+|---|---|---|
+| `PORT` | `8080` | Port backend |
+| `DATABASE_PATH` | `salera.db` | Lokasi file database SQLite |
+| `JWT_SECRET` | (default, jangan dipakai beneran) | Rahasia tanda tangan token login |
+| `CUSTOMER_BASE_URL` | `http://localhost:5173` | Alamat frontend pelanggan, dipakai untuk QR meja |
+
+## 3. Login default — GANTI SETELAH DEMO
+
+Akun ini dibuat otomatis **hanya kalau database masih kosong**:
+
+| Username | Password | Role |
+|---|---|---|
+| `admin` | `admin123` | Admin: kelola meja, menu, user (nanti), dan pengaturan |
+| `kasir` | `kasir123` | Kasir: pesanan manual, pembayaran, history |
+
+> ⚠️ Password default ini hanya untuk demo. Ganti passwordnya sebelum
+> dipakai di resto beneran (fitur ganti password / kelola user menyusul
+> di tahap berikutnya; untuk sekarang, ubah lewat database atau minta
+> dibuatkan endpointnya).
+
+Cara login lewat terminal (curl):
+
+```bash
+# 1. Login, simpan tokennya
+curl -s -X POST http://localhost:8080/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"kasir","password":"kasir123"}'
+
+# 2. Pakai token itu untuk endpoint staf, contoh lihat tagihan:
+curl -s http://localhost:8080/api/bills \
+  -H "Authorization: Bearer TOKEN_YANG_DIDAPAT"
+```
+
+## 4. File per file — baca dari sini kalau mau belajar ulang
+
+```
+backend/
+├── main.go                  # Titik masuk: baca .env, buka DB, migrasi,
+│                            # seed, daftarkan route, jalankan server.
+│                            # Mulai baca dari sini, lalu ke handlers.
+├── go.mod                   # Nama modul + daftar library (versi terkunci di go.sum).
+├── migrations/
+│   └── 001_schema.sql       # Semua tabel. Dibaca otomatis saat start (go:embed).
+├── internal/
+│   ├── db/
+│   │   ├── db.go            # Open(), Migrate(), Get/SetSetting(), CalcTax().
+│   │   └── seed.go          # Data awal: 2 user, meja 1-8, 4 kategori,
+│   │                        # 13 menu prototype, 1 contoh varian, pengaturan.
+│   ├── auth/
+│   │   └── auth.go          # Hash/check password (bcrypt) + buat/periksa JWT.
+│   ├── sse/
+│   │   └── broker.go        # Broker SSE: Publish() + Subscribe().
+│   └── handlers/
+│       ├── helpers.go       # Server, RequireAuth, parse token, taxSettings().
+│       ├── util.go          # nowStr() dan helper JSON kecil.
+│       ├── auth_handlers.go # POST /api/auth/login, GET /api/me.
+│       ├── catalog.go       # Meja, kategori, menu, QR meja.
+│       ├── orders.go        # Buat pesanan, status dapur, batal, manual.
+│       ├── bills.go         # Tagihan per meja, bayar, history.
+│       ├── settings.go      # Pengaturan mode + Tax, dan /api/health.
+│       └── events.go        # GET /api/events (SSE realtime).
+├── .env.example             # Contoh pengaturan, salin jadi .env.
+└── .gitignore               # .env dan salera.db tidak ikut ke git.
+```
+
+**Alur baca yang disarankan:** `main.go` → `handlers/helpers.go` →
+`handlers/catalog.go` → `handlers/orders.go` → `handlers/bills.go`.
+`internal/db/seed.go` bagus dibaca untuk melihat isi data awal.
+
+## 5. Aturan penting yang sudah diterapkan di kode
+
+- **Uang integer Rupiah.** Harga `22000` = Rp22.000. Tidak ada float,
+  supaya tidak ada selisih sen.
+- **Tax terpisah.** Labelnya `Tax`, dihitung dari subtotal:
+  `Tax = round(subtotal × persen / 100)`, lalu `total = subtotal + Tax`.
+  Default: aktif, 10%. Admin mengatur defaultnya; kasir boleh mengubah
+  persen/on-off **untuk satu tagihan saja**, dan perubahannya dicatat
+  di `tax_note` pada pembayaran.
+- **Satu meja boleh pesan berkali-kali.** Setiap checkout = 1 order baru
+  dengan `bill_code` sendiri (misal `SLR-5-001`). Pembayaran di kasir
+  melunasi **semua** order yang belum dibayar di meja itu sekaligus.
+- **Stok.** `stock = -1` berarti tidak dilacak. `stock = 0` berarti habis
+  dan pesanan ditolak. Kalau dilacak, stok berkurang saat order dibuat
+  dan kembali lagi kalau order dibatalkan selagi status `baru`.
+- **Batal.** Pelanggan tidak bisa batal setelah checkout (tidak ada
+  endpoint publiknya). Hanya admin/kasir yang bisa batal, dan hanya
+  selagi status `baru`.
+- **Status dapur.** `baru → dimasak → siap`. Saat `siap`, order tidak
+  lagi muncul di daftar aktif dapur (layar kembali kosong).
+- **Mode kirim pesanan.** Pengaturan `routing_mode`: `dapur`, `kasir`,
+  atau `keduanya` (default). Nilai ini dikirim di setiap event SSE dan
+  di tiap order (`routing_mode`), frontend yang menyaring tampilannya.
+- **Meja kosong lagi setelah lunas.** Setelah pembayaran berhasil, semua
+  order di meja itu `lunas` dan status meja kembali `kosong`. History
+  tetap tersimpan dan bisa dicari.
+- **Bayar manual tanpa kertas.** Kasir bisa membuka tagihan lewat
+  `GET /api/tables/{id}/bill` (pilih meja) atau
+  `GET /api/bills/{bill_code}` (kode di struk), tanpa harus scan.
+- **Print & laci uang: belum di tahap ini.** Sengaja dipisah ke layanan
+  print sendiri nanti, setelah printer/laci fisiknya ada untuk dites.
+
+## 6. Daftar API (semua berawalan `/api`, jawaban JSON)
+
+Header untuk endpoint staf: `Authorization: Bearer <token>`
+
+| Method & Path | Siapa | Keterangan |
+|---|---|---|
+| `GET /api/health` | Publik | Cek server hidup |
+| `POST /api/auth/login` | Publik | `{username, password}` → `{token, user}` |
+| `GET /api/me` | Staf | User dari token |
+| `GET /api/tables` | Publik | Daftar meja + URL QR |
+| `POST /api/tables` | Admin | Tambah meja `{number, name?}` |
+| `GET /api/tables/{id}/qr` | Publik | Gambar PNG QR meja |
+| `GET /api/tables/{id}/bill` | Staf | Tagihan meja (bayar manual) |
+| `GET /api/categories` | Publik | Daftar kategori |
+| `GET /api/menu?category_id=&q=` | Publik | Daftar menu aktif, beserta varian |
+| `POST /api/menu` | Admin | Tambah menu (+ varian) |
+| `PUT /api/menu/{id}` | Admin | Ubah menu |
+| `DELETE /api/menu/{id}` | Admin | Nonaktifkan menu (soft delete) |
+| `PATCH /api/menu/{id}/stock` | Admin | Ubah stok `{stock}` |
+| `POST /api/orders` | Publik | Buat pesanan pelanggan (tanpa login) |
+| `POST /api/orders/manual` | Kasir | Pesanan manual `{table_id, items, send_to_kitchen}` |
+| `GET /api/orders?status=&table_id=` | Staf | Daftar pesanan aktif (default) |
+| `GET /api/orders/{id}` | Staf | Satu pesanan lengkap |
+| `PATCH /api/orders/{id}/status` | Staf | `{status: dimasak\|siap}` |
+| `POST /api/orders/{id}/cancel` | Staf | Batal, hanya selagi `baru` |
+| `POST /api/orders/{id}/pay` | Staf | Bayar tagihan meja dari order itu |
+| `GET /api/bills` | Staf | Tagihan belum lunas per meja |
+| `GET /api/bills/{bill_code}` | Staf | Tagihan lewat kode struk |
+| `POST /api/bills/{bill_code}/pay` | Staf | Bayar `{amount_paid, tax_percent?, tax_enabled?, tax_note?}` |
+| `GET /api/history?table=&from=&to=` | Staf | History pembayaran (lunas) |
+| `GET /api/settings` | Staf | Mode + Tax saat ini |
+| `PUT /api/settings` | Admin | Ubah mode / Tax |
+| `GET /api/events?token=` | Staf | SSE realtime |
+
+### Contoh body buat pesanan (pelanggan)
+
+```json
+POST /api/orders
+{
+  "table_id": 5,
+  "items": [
+    {"menu_id": 1, "qty": 2, "variant_option_ids": [1, 4], "note": "Pedas banget"},
+    {"menu_id": 5, "qty": 1}
+  ]
+}
+```
+
+`variant_option_ids` adalah id dari `variant_options` yang didapat dari
+`GET /api/menu`. Harga varian (`price_delta`) otomatis ditambahkan.
+Jawabannya berisi `bill_code`, `subtotal`, `tax_amount`, dan `total`.
+
+### Contoh bayar (kasir)
+
+```json
+POST /api/bills/SLR-5-001/pay
+{
+  "amount_paid": 50000
+}
+```
+
+Kalau uang kurang, server menjawab error `uang kurang` beserta `total`
+dan `shortfall`. Kalau cukup, jawabannya berisi `change` (kembalian),
+dan meja langsung kembali `kosong`.
+
+### Realtime (SSE)
+
+```js
+const es = new EventSource("/api/events?token=" + token);
+es.addEventListener("order_created", (e) => console.log(JSON.parse(e.data)));
+es.addEventListener("order_status", (e) => console.log(JSON.parse(e.data)));
+es.addEventListener("order_paid", (e) => console.log(JSON.parse(e.data)));
+es.addEventListener("table_cleared", (e) => console.log(JSON.parse(e.data)));
+```
+
+Token lewat query `?token=` karena `EventSource` di browser tidak bisa
+mengirim header `Authorization`.
+
+## 7. Yang belum ada (tahap berikutnya)
+
+- **Tahap 3:** sambungkan UI React (prototype) ke API ini, ganti data contoh.
+- **Kelola user & ganti password** lewat API (saat ini user hanya dari seed).
+- **Print thermal & buka laci uang** otomatis (butuh printer/laci fisik).
+- **Pembayaran non-tunai** (QRIS/e-money) — saat ini hanya `tunai`.
+- **Docker / Postgres** — hanya kalau nanti deploy ke server.
