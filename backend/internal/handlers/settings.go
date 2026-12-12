@@ -3,19 +3,184 @@ package handlers
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"salera-backend/internal/db"
 )
 
-// GET /api/settings — staf. Mengembalikan mode + Tax saat ini.
+// PrinterSettings: pengaturan printer & laci.
+// Ini PENGATURAN SAJA (tahap rapikan): belum ada perintah cetak ke printer
+// fisik. Cetak ESC/POS dari tablet kasir/dapur dan perintah buka laci
+// diuji di tahap hardware berikutnya, setelah jembatan dari tablet dites.
+// printer_enabled = saklar utama untuk semuanya. Kalau OFF, pesanan dan
+// pembayaran tetap jalan, hanya tidak ada cetak dan laci tidak terbuka.
+// printer_mode: "gabung" = cetak struk + buka laci sekaligus saat bayar
+// lunas; "pisah" = cetak dan buka laci diatur terpisah di pengaturan,
+// tetap otomatis, tanpa tombol manual.
+type PrinterSettings struct {
+	PrinterEnabled           bool   `json:"printer_enabled"`
+	PrinterMode              string `json:"printer_mode"`
+	CashierPrinterEnabled    bool   `json:"cashier_printer_enabled"`
+	CashierPrinterModel      string `json:"cashier_printer_model"`
+	CashierPrinterConnection string `json:"cashier_printer_connection"`
+	CashierPrinterWidthMM    int    `json:"cashier_printer_width_mm"`
+	KitchenPrinterEnabled    bool   `json:"kitchen_printer_enabled"`
+	KitchenPrinterModel      string `json:"kitchen_printer_model"`
+	KitchenPrinterConnection string `json:"kitchen_printer_connection"`
+	KitchenPrinterWidthMM    int    `json:"kitchen_printer_width_mm"`
+	DrawerEnabled            bool   `json:"drawer_enabled"`
+}
+
+// GET /api/settings — staf. Mengembalikan mode + Tax + printer saat ini.
 func (s *Server) GetSettings(w http.ResponseWriter, r *http.Request) {
 	enabled, percent, label := s.taxSettings()
+	printer := s.printerSettings()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"routing_mode": s.routingMode(),
-		"tax_enabled":  enabled,
-		"tax_percent":  percent,
-		"tax_label":    label,
+		"routing_mode":               s.routingMode(),
+		"tax_enabled":                enabled,
+		"tax_percent":                percent,
+		"tax_label":                  label,
+		"printer_enabled":            printer.PrinterEnabled,
+		"printer_mode":               printer.PrinterMode,
+		"cashier_printer_enabled":    printer.CashierPrinterEnabled,
+		"cashier_printer_model":      printer.CashierPrinterModel,
+		"cashier_printer_connection": printer.CashierPrinterConnection,
+		"cashier_printer_width_mm":   printer.CashierPrinterWidthMM,
+		"kitchen_printer_enabled":    printer.KitchenPrinterEnabled,
+		"kitchen_printer_model":      printer.KitchenPrinterModel,
+		"kitchen_printer_connection": printer.KitchenPrinterConnection,
+		"kitchen_printer_width_mm":   printer.KitchenPrinterWidthMM,
+		"drawer_enabled":             printer.DrawerEnabled,
 	})
+}
+
+// PUT /api/settings/printer — admin DAN kasir. Hanya field printer & laci
+// yang boleh diubah di sini; routing dan Tax tetap admin saja lewat
+// PUT /api/settings. Hanya field yang dikirim yang diubah.
+func (s *Server) UpdatePrinterSettings(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		PrinterEnabled           *bool   `json:"printer_enabled"`
+		PrinterMode              *string `json:"printer_mode"`
+		CashierPrinterEnabled    *bool   `json:"cashier_printer_enabled"`
+		CashierPrinterModel      *string `json:"cashier_printer_model"`
+		CashierPrinterConnection *string `json:"cashier_printer_connection"`
+		CashierPrinterWidthMM    *int    `json:"cashier_printer_width_mm"`
+		KitchenPrinterEnabled    *bool   `json:"kitchen_printer_enabled"`
+		KitchenPrinterModel      *string `json:"kitchen_printer_model"`
+		KitchenPrinterConnection *string `json:"kitchen_printer_connection"`
+		KitchenPrinterWidthMM    *int    `json:"kitchen_printer_width_mm"`
+		DrawerEnabled            *bool   `json:"drawer_enabled"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	saveBool := func(key string, v bool) error {
+		val := "0"
+		if v {
+			val = "1"
+		}
+		return db.SetSetting(s.DB, key, val)
+	}
+	save := func(key, value string) error { return db.SetSetting(s.DB, key, value) }
+	fail := func() {
+		writeError(w, http.StatusInternalServerError, "gagal menyimpan pengaturan printer")
+	}
+
+	if body.PrinterEnabled != nil {
+		if err := saveBool("printer_enabled", *body.PrinterEnabled); err != nil {
+			fail()
+			return
+		}
+	}
+	if body.PrinterMode != nil {
+		if *body.PrinterMode != "gabung" && *body.PrinterMode != "pisah" {
+			writeError(w, http.StatusBadRequest, "printer_mode harus gabung atau pisah")
+			return
+		}
+		if err := save("printer_mode", *body.PrinterMode); err != nil {
+			fail()
+			return
+		}
+	}
+	validatePrinter := func(enabled *bool, model *string, connection *string, width *int, label string) bool {
+		if connection != nil {
+			if *connection != "usb" && *connection != "ethernet" && *connection != "bluetooth" {
+				writeError(w, http.StatusBadRequest, "sambungan printer harus usb, ethernet, atau bluetooth")
+				return false
+			}
+		}
+		if width != nil && *width != 58 && *width != 80 {
+			writeError(w, http.StatusBadRequest, "lebar kertas printer harus 58 atau 80")
+			return false
+		}
+		if enabled != nil && *enabled && model != nil && strings.TrimSpace(*model) == "" {
+			writeError(w, http.StatusBadRequest, "model printer "+label+" wajib diisi kalau printer diaktifkan")
+			return false
+		}
+		return true
+	}
+	if !validatePrinter(body.CashierPrinterEnabled, body.CashierPrinterModel, body.CashierPrinterConnection, body.CashierPrinterWidthMM, "kasir") {
+		return
+	}
+	if !validatePrinter(body.KitchenPrinterEnabled, body.KitchenPrinterModel, body.KitchenPrinterConnection, body.KitchenPrinterWidthMM, "dapur") {
+		return
+	}
+	if body.CashierPrinterEnabled != nil {
+		if err := saveBool("cashier_printer_enabled", *body.CashierPrinterEnabled); err != nil {
+			fail()
+			return
+		}
+	}
+	if body.CashierPrinterModel != nil {
+		if err := save("cashier_printer_model", strings.TrimSpace(*body.CashierPrinterModel)); err != nil {
+			fail()
+			return
+		}
+	}
+	if body.CashierPrinterConnection != nil {
+		if err := save("cashier_printer_connection", *body.CashierPrinterConnection); err != nil {
+			fail()
+			return
+		}
+	}
+	if body.CashierPrinterWidthMM != nil {
+		if err := save("cashier_printer_width_mm", strconv.Itoa(*body.CashierPrinterWidthMM)); err != nil {
+			fail()
+			return
+		}
+	}
+	if body.KitchenPrinterEnabled != nil {
+		if err := saveBool("kitchen_printer_enabled", *body.KitchenPrinterEnabled); err != nil {
+			fail()
+			return
+		}
+	}
+	if body.KitchenPrinterModel != nil {
+		if err := save("kitchen_printer_model", strings.TrimSpace(*body.KitchenPrinterModel)); err != nil {
+			fail()
+			return
+		}
+	}
+	if body.KitchenPrinterConnection != nil {
+		if err := save("kitchen_printer_connection", *body.KitchenPrinterConnection); err != nil {
+			fail()
+			return
+		}
+	}
+	if body.KitchenPrinterWidthMM != nil {
+		if err := save("kitchen_printer_width_mm", strconv.Itoa(*body.KitchenPrinterWidthMM)); err != nil {
+			fail()
+			return
+		}
+	}
+	if body.DrawerEnabled != nil {
+		if err := saveBool("drawer_enabled", *body.DrawerEnabled); err != nil {
+			fail()
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, s.printerSettings())
 }
 
 // PUT /api/settings — admin. Hanya field yang dikirim yang diubah.

@@ -136,6 +136,46 @@ func (s *Server) taxSettings() (enabled bool, percent int, label string) {
 }
 
 // routingMode membaca mode kirim pesanan: dapur | kasir | keduanya.
+// printerSettings membaca pengaturan printer & laci dari tabel settings.
+// Default-nya mengikuti hardware yang ada di meja kasir Salera (foto
+// 2026-12-12): printer thermal HS-KH80UL, lebar 80mm, ESC/POS, USB,
+// duduk di atas laci uang dan tersambung ke tablet kasir lewat hub USB.
+// Printer dapur belum terpasang, jadi default-nya nonaktif.
+// Pengaturan yang hilang (database lama) kembali ke default ini.
+func (s *Server) printerSettings() PrinterSettings {
+	width := func(key string) int {
+		w, _ := strconv.Atoi(db.GetSetting(s.DB, key, "80"))
+		if w != 58 && w != 80 {
+			return 80
+		}
+		return w
+	}
+	mode := db.GetSetting(s.DB, "printer_mode", "gabung")
+	if mode != "gabung" && mode != "pisah" {
+		mode = "gabung"
+	}
+	connection := func(key string) string {
+		c := db.GetSetting(s.DB, key, "usb")
+		if c != "usb" && c != "ethernet" && c != "bluetooth" {
+			return "usb"
+		}
+		return c
+	}
+	return PrinterSettings{
+		PrinterEnabled:           db.GetSetting(s.DB, "printer_enabled", "1") == "1",
+		PrinterMode:              mode,
+		CashierPrinterEnabled:    db.GetSetting(s.DB, "cashier_printer_enabled", "1") == "1",
+		CashierPrinterModel:      db.GetSetting(s.DB, "cashier_printer_model", "HS-KH80UL"),
+		CashierPrinterConnection: connection("cashier_printer_connection"),
+		CashierPrinterWidthMM:    width("cashier_printer_width_mm"),
+		KitchenPrinterEnabled:    db.GetSetting(s.DB, "kitchen_printer_enabled", "0") == "1",
+		KitchenPrinterModel:      db.GetSetting(s.DB, "kitchen_printer_model", ""),
+		KitchenPrinterConnection: connection("kitchen_printer_connection"),
+		KitchenPrinterWidthMM:    width("kitchen_printer_width_mm"),
+		DrawerEnabled:            db.GetSetting(s.DB, "drawer_enabled", "1") == "1",
+	}
+}
+
 func (s *Server) routingMode() string {
 	m := db.GetSetting(s.DB, "routing_mode", "keduanya")
 	if m != "dapur" && m != "kasir" && m != "keduanya" {

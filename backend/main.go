@@ -29,6 +29,9 @@ var schemaSQL string
 //go:embed migrations/002_users_is_active.sql
 var usersActiveSQL string
 
+//go:embed migrations/003_tables_is_active.sql
+var tablesActiveSQL string
+
 func main() {
 	loadEnvFile(".env") // file .env opsional; kalau tidak ada, pakai environment biasa
 
@@ -49,6 +52,10 @@ func main() {
 	}
 	if err := db.EnsureUsersActiveColumn(conn, usersActiveSQL); err != nil {
 		logger.Error("gagal migrasi kolom is_active", "error", err)
+		os.Exit(1)
+	}
+	if err := db.EnsureTablesActiveColumn(conn, tablesActiveSQL); err != nil {
+		logger.Error("gagal migrasi kolom is_active meja", "error", err)
 		os.Exit(1)
 	}
 	if err := db.Seed(conn); err != nil {
@@ -113,6 +120,10 @@ func registerRoutes(mux *http.ServeMux, srv *handlers.Server) {
 	mux.HandleFunc("POST /api/orders/{id}/pay", staff(srv.PayByOrder))
 	mux.HandleFunc("GET /api/history", staff(srv.History))
 	mux.HandleFunc("GET /api/settings", staff(srv.GetSettings))
+	mux.HandleFunc("PUT /api/settings", adminOnly(srv.UpdateSettings))
+	// Pengaturan printer & laci boleh diubah admin dan kasir (lihat
+	// UpdatePrinterSettings): routing dan Tax tetap admin saja di atas.
+	mux.HandleFunc("PUT /api/settings/printer", staff(srv.UpdatePrinterSettings))
 	mux.HandleFunc("GET /api/events", staff(srv.Events))
 
 	// Kasir saja: pesanan manual dari buku.
@@ -120,11 +131,11 @@ func registerRoutes(mux *http.ServeMux, srv *handlers.Server) {
 
 	// Admin saja: kelola meja, menu, pengaturan, dan user.
 	mux.HandleFunc("POST /api/tables", adminOnly(srv.CreateTable))
+	mux.HandleFunc("PATCH /api/tables/{id}", adminOnly(srv.UpdateTable))
 	mux.HandleFunc("POST /api/menu", adminOnly(srv.CreateMenu))
 	mux.HandleFunc("PUT /api/menu/{id}", adminOnly(srv.UpdateMenu))
 	mux.HandleFunc("DELETE /api/menu/{id}", adminOnly(srv.DeleteMenu))
 	mux.HandleFunc("PATCH /api/menu/{id}/stock", adminOnly(srv.UpdateStock))
-	mux.HandleFunc("PUT /api/settings", adminOnly(srv.UpdateSettings))
 	mux.HandleFunc("GET /api/users", adminOnly(srv.ListUsers))
 	mux.HandleFunc("POST /api/users", adminOnly(srv.CreateUser))
 	mux.HandleFunc("PATCH /api/users/{id}", adminOnly(srv.UpdateUser))

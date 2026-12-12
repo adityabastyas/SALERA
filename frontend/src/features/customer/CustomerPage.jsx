@@ -282,29 +282,12 @@ export default function CustomerPage() {
       <header className="topbar">
         <div className="topbar-inner">
           <span className="brand">Salera</span>
-          <nav className="topbar-nav" aria-label="Tampilan">
-            <span className="topbar-nav-item topbar-nav-item--active">Pelanggan</span>
-            <a className="topbar-nav-item" href="/kitchen">
-              Dapur
-            </a>
-            <a className="topbar-nav-item" href="/cashier">
-              Kasir
-            </a>
-            <a className="topbar-nav-item" href="/admin">
-              Admin
-            </a>
-          </nav>
         </div>
       </header>
 
       <main className="customer-main">
-        <div className="demo-note">
-          Demo Tahap 3 — tampilan pelanggan terhubung ke backend. Pembayaran
-          dilakukan di kasir setelah selesai makan.
-        </div>
-
         <ol className="steps">
-          <li>Scan QR / pilih meja</li>
+          <li>Scan QR di meja</li>
           <li>Pilih menu</li>
           <li>Checkout</li>
           <li>Bayar di kasir</li>

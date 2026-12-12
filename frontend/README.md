@@ -22,15 +22,22 @@
   diubah untuk tagihan itu saja. Pesanan manual hanya untuk role
   kasir; admin yang login hanya bisa membuka tagihan, membayar, dan
   melihat history.
-- **Admin (selesai, Tahap 3 langkah 4):** React + Vite di
+- **Admin (selesai, Tahap 3 langkah 4 + rapikan):** React + Vite di
   `src/features/admin/`, terhubung ke API backend di port 8080 lewat
   rute `/admin`. Khusus role admin (akun kasir hanya melihat pesan
-  khusus admin). Empat tab: Meja (tambah meja, QR, salin link, unduh
-  QR), Menu (tambah/ubah/nonaktifkan, varian, stok, foto sebagai teks),
-  Pengaturan (routing + Tax), dan User (tambah user, ubah role,
+  khusus admin). Empat tab: Meja (tambah meja, ubah nama, nonaktifkan/
+  aktifkan lagi, QR, salin link, unduh QR), Menu (tambah/ubah/
+  nonaktifkan, varian, stok, foto sebagai teks), Pengaturan (routing +
+  Tax + printer & laci), dan User (tambah user, ubah role,
   nonaktifkan/aktifkan, reset password, ganti password sendiri). Semua
   tampilan Tahap 3 sudah selesai; yang belum ada: upload foto, tambah
-  kategori, dan ubah/hapus meja (perlu endpoint backend).
+  kategori, dan cetak fisik ke printer (pengaturan printer sudah ada,
+  cetak fisik diuji di tahap hardware).
+- **Pelanggan (rapikan):** halaman pelanggan tidak lagi menampilkan
+  link Dapur/Kasir/Admin dan tidak ada lagi strip demo. Pelanggan
+  datang ke meja kosong dan scan QR meja itu; alamat langsung
+  `/kitchen`, `/cashier`, dan `/admin` tetap bisa dibuka staf dengan
+  login lewat ketik alamat atau bookmark.
 
 ## Cara menjalankan (di VS Code)
 
@@ -176,8 +183,12 @@ sudah dibuat di folder tersebut.
   `false` membuat status `siap` (langsung bisa dibayar). Varian,
   catatan, dan batas stok mengikuti pola yang sama dengan pelanggan.
 - History lewat `GET /api/history` dengan filter nomor meja dan
-  tanggal (`from`/`to`, format YYYY-MM-DD). Belum ada cetak struk
-  atau buka laci otomatis: menunggu detail hardware.
+  tanggal (`from`/`to`, format YYYY-MM-DD). Saklar printer & laci
+  (aktif/nonaktif) bisa diubah kasir dan admin lewat
+  `PUT /api/settings/printer`; pengaturan lengkapnya di Admin. Cetak
+  fisik ke printer USB (HS-KH80UL, 80mm, ESC/POS) dan buka laci
+  otomatis belum ada di langkah ini: pengaturan sudah ada, cetak
+  fisik diuji di tahap hardware berikutnya.
 
 ## Aturan yang diikuti di tampilan Admin
 
@@ -188,8 +199,12 @@ sudah dibuat di folder tersebut.
 - Meja: tambah lewat `POST /api/tables` (nomor unik, nama opsional).
   QR diambil dari `GET /api/tables/{id}/qr` sebagai gambar, link
   pelanggan dari field `qr_code` daftar meja, unduh QR lewat fetch
-  blob. Tidak ada ubah/hapus meja karena backend belum punya
-  endpoint-nya.
+  blob. Nama meja diubah dan meja dinonaktifkan/diaktifkan lagi lewat
+  `PATCH /api/tables/{id}`; nomor meja tidak bisa diubah. Meja
+  nonaktif tidak tampil di daftar pelanggan dan QR/pesanannya ditolak
+  backend; meja yang masih ada tagihan belum lunas tidak bisa
+  dinonaktifkan. Tidak ada hapus meja permanen, supaya history tetap
+  utuh.
 - Menu: daftar lewat `GET /api/menu?all=1` supaya menu nonaktif tetap
   terlihat. Tambah/ubah lewat `POST`/`PUT /api/menu` dengan varian
   lengkap (grup + opsi + tambahan harga); kalau varian dikirim, backend
@@ -200,7 +215,11 @@ sudah dibuat di folder tersebut.
   baru belum bisa dibuat; pakai 4 kategori dari seed.
 - Pengaturan: baca lewat `GET /api/settings`, simpan lewat
   `PUT /api/settings` dengan field yang dikirim saja. Berlaku langsung
-  untuk pesanan baru.
+  untuk pesanan baru. Pengaturan printer & laci (saklar utama, mode
+  gabung/pisah, printer kasir HS-KH80UL 80mm ESC/POS USB, printer
+  dapur, laci) disimpan lewat `PUT /api/settings/printer`, boleh
+  diubah admin dan kasir; printer dapur masih rencana dan default-nya
+  nonaktif.
 - User: daftar/tambah/ubah lewat `GET`/`POST`/`PATCH /api/users`
   (admin saja, jawaban tidak membawa hash password). Tidak ada hapus
   permanen: nonaktifkan/aktifkan lewat `is_active`. Tombol role/status

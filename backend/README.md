@@ -102,12 +102,15 @@ backend/
 ├── go.mod                   # Nama modul + daftar library (versi terkunci di go.sum).
 ├── migrations/
 │   ├── 001_schema.sql       # Semua tabel. Dibaca otomatis saat start (go:embed).
-│   └── 002_users_is_active.sql # Kolom is_active untuk database lama;
+│   ├── 002_users_is_active.sql # Kolom is_active untuk database lama;
+│   │                         # dijalankan hanya kalau kolomnya belum ada.
+│   └── 003_tables_is_active.sql # Kolom is_active untuk tabel tables;
 │                            # dijalankan hanya kalau kolomnya belum ada.
 ├── internal/
 │   ├── db/
 │   │   ├── db.go            # Open(), Migrate(), EnsureUsersActiveColumn(),
-│   │   │                    # Get/SetSetting(), CalcTax().
+│   │   │                    # EnsureTablesActiveColumn(), Get/SetSetting(),
+│   │   │                    # CalcTax().
 │   │   └── seed.go          # Data awal: 2 user, meja 1-8, 4 kategori,
 │   │                        # 13 menu prototype, 1 contoh varian, pengaturan.
 │   ├── auth/
@@ -122,7 +125,8 @@ backend/
 │       ├── catalog.go       # Meja, kategori, menu, QR meja.
 │       ├── orders.go        # Buat pesanan, status dapur, batal, manual.
 │       ├── bills.go         # Tagihan per meja, bayar, history.
-│       ├── settings.go      # Pengaturan mode + Tax, dan /api/health.
+│       ├── settings.go      # Pengaturan mode + Tax, pengaturan printer
+│       │                    # & laci, dan /api/health.
 │       └── events.go        # GET /api/events (SSE realtime).
 ├── .env.example             # Contoh pengaturan, salin jadi .env.
 └── .gitignore               # .env dan salera.db tidak ikut ke git.
@@ -161,8 +165,20 @@ backend/
 - **Bayar manual tanpa kertas.** Kasir bisa membuka tagihan lewat
   `GET /api/tables/{id}/bill` (pilih meja) atau
   `GET /api/bills/{bill_code}` (kode di struk), tanpa harus scan.
-- **Print & laci uang: belum di tahap ini.** Sengaja dipisah ke layanan
-  print sendiri nanti, setelah printer/laci fisiknya ada untuk dites.
+- **Meja.** Admin boleh tambah meja kapan saja, tanpa jumlah tetap.
+  Nama meja bisa diubah; nomor meja tidak bisa diubah karena nomor itu
+  identitas QR dan kode tagihan. Tidak ada hapus meja permanen: meja
+  dinonaktifkan (`is_active=0`) supaya history tetap utuh, dan bisa
+  diaktifkan lagi. Meja nonaktif tidak tampil di daftar pelanggan dan
+  QR/pesanannya ditolak. Meja yang masih ada tagihan belum lunas
+  tidak bisa dinonaktifkan; lunasi dulu sampai meja kosong.
+- **Print & laci uang: pengaturan saja di tahap ini.** Saklar utama,
+  mode gabung/pisah, printer kasir, printer dapur, dan laci disimpan
+  di pengaturan backend dan boleh diubah admin dan kasir. Printer
+  kasir yang ada: HS-KH80UL, 80mm, ESC/POS, USB, di atas laci uang,
+  tersambung ke tablet kasir lewat hub USB. Cetak fisik dan buka laci
+  beneran belum ada: diuji di tahap hardware berikutnya, setelah
+  jembatan cetak dari tablet dites dengan printer fisiknya.
 
 ## 6. Daftar API (semua berawalan `/api`, jawaban JSON)
 
@@ -178,9 +194,10 @@ Header untuk endpoint staf: `Authorization: Bearer <token>`
 | `PATCH /api/users/{id}` | Admin | Ubah role / status aktif `{role?, is_active?}` |
 | `PATCH /api/users/{id}/password` | Admin | Reset password user lain `{password}` |
 | `GET /api/me` | Staf | User dari token |
-| `GET /api/tables` | Publik | Daftar meja + URL QR |
+| `GET /api/tables` | Publik | Daftar meja aktif + URL QR (`?all=1` untuk admin: termasuk nonaktif) |
 | `POST /api/tables` | Admin | Tambah meja `{number, name?}` |
-| `GET /api/tables/{id}/qr` | Publik | Gambar PNG QR meja |
+| `PATCH /api/tables/{id}` | Admin | Ubah nama / aktif-nonaktif `{name?, is_active?}`; nonaktifkan diblokir kalau masih ada tagihan belum lunas |
+| `GET /api/tables/{id}/qr` | Publik | Gambar PNG QR meja (meja nonaktif: 404) |
 | `GET /api/tables/{id}/bill` | Staf | Tagihan meja (bayar manual) |
 | `GET /api/categories` | Publik | Daftar kategori |
 | `GET /api/menu?category_id=&q=` | Publik | Daftar menu aktif, beserta varian (`?all=1` untuk admin: termasuk nonaktif) |
@@ -199,8 +216,9 @@ Header untuk endpoint staf: `Authorization: Bearer <token>`
 | `GET /api/bills/{bill_code}` | Staf | Tagihan lewat kode struk |
 | `POST /api/bills/{bill_code}/pay` | Staf | Bayar `{amount_paid, tax_percent?, tax_enabled?, tax_note?}` |
 | `GET /api/history?table=&from=&to=` | Staf | History pembayaran (lunas) |
-| `GET /api/settings` | Staf | Mode + Tax saat ini |
+| `GET /api/settings` | Staf | Mode + Tax + printer & laci saat ini |
 | `PUT /api/settings` | Admin | Ubah mode / Tax |
+| `PUT /api/settings/printer` | Staf | Ubah printer & laci saja `{printer_enabled?, printer_mode?, cashier_printer_enabled?, cashier_printer_model?, cashier_printer_connection?, cashier_printer_width_mm?, kitchen_printer_enabled?, kitchen_printer_model?, kitchen_printer_connection?, kitchen_printer_width_mm?, drawer_enabled?}` |
 | `GET /api/events?token=` | Staf | SSE realtime |
 
 ### Contoh body buat pesanan (pelanggan)
@@ -248,7 +266,9 @@ mengirim header `Authorization`.
 
 ## 7. Yang belum ada (tahap berikutnya)
 
-- **Print thermal & buka laci uang** otomatis (butuh printer/laci fisik).
+- **Cetak thermal & buka laci uang beneran** dari tablet (pengaturan
+  dan saklarnya sudah ada; perlu jembatan cetak ESC/POS dan tes
+  dengan printer HS-KH80UL + laci fisik).
 - **Pembayaran non-tunai** (QRIS/e-money) — saat ini hanya `tunai`.
 - **Docker / Postgres** — hanya kalau nanti deploy ke server.
 

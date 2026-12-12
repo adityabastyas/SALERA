@@ -51,8 +51,10 @@ async function request(path, options = {}) {
   return data
 }
 
-export function getTables() {
-  return request('/api/tables')
+// Daftar meja. Default hanya meja aktif. all=true menampilkan juga meja
+// yang dinonaktifkan (untuk Admin, supaya bisa diaktifkan lagi).
+export function getTables(all = false) {
+  return request(all ? '/api/tables?all=1' : '/api/tables')
 }
 
 export function getCategories() {
@@ -225,6 +227,27 @@ export function createTable({ number, name = '' }) {
   return staffRequest('/api/tables', {
     method: 'POST',
     body: JSON.stringify({ number, name }),
+  })
+}
+
+// Ubah meja: edit nama dan/atau aktif/nonaktif. Nomor meja tidak bisa
+// diubah (identitas QR dan kode tagihan). Menonaktifkan meja yang masih
+// ada tagihan belum lunas ditolak backend dengan 409.
+export function updateTable(id, patch) {
+  return staffRequest(`/api/tables/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  })
+}
+
+// Simpan pengaturan printer & laci saja. Boleh diubah admin DAN kasir;
+// routing dan Tax tetap admin saja lewat updateSettings.
+// patch: {printer_enabled?, printer_mode?, cashier_printer_*,
+// kitchen_printer_*, drawer_enabled?}
+export function updatePrinterSettings(patch) {
+  return staffRequest('/api/settings/printer', {
+    method: 'PUT',
+    body: JSON.stringify(patch),
   })
 }
 

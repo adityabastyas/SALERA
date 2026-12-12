@@ -16,6 +16,7 @@ import {
   loginStaff,
   payBillByCode,
   staffEventsUrl,
+  updatePrinterSettings,
 } from '../../api/client.js'
 import './CashierPage.css'
 
@@ -38,8 +39,11 @@ import './CashierPage.css'
 //   dengan 403). Kalau yang login admin, bagian manual dinonaktifkan
 //   dengan penjelasan; tagihan, bayar, dan history tetap bisa dibuka.
 // - Setelah lunas, meja kembali kosong dan history tetap tersimpan.
-// - Belum ada cetak struk / buka laci otomatis di langkah ini: itu
-//   menunggu detail hardware printer dan laci.
+// - Printer & laci diatur lewat pengaturan backend (saklar utama, mode
+//   gabung/pisah, printer kasir HS-KH80UL, laci). Saklarnya boleh diubah
+//   admin dan kasir dari halaman ini maupun Admin. Tahap ini baru
+//   pengaturan: cetak fisik ke printer USB di tablet diuji di tahap
+//   hardware berikutnya, jadi belum ada cetak/buka laci beneran di sini.
 
 function statusLabel(status) {
   if (status === 'baru') return 'Baru Masuk'
@@ -101,6 +105,13 @@ export default function CashierPage() {
   const [paying, setPaying] = useState(false)
   const [payError, setPayError] = useState('')
   const [lastPayment, setLastPayment] = useState(null)
+
+  // Saklar printer & laci (boleh diubah kasir dan admin). Draft diisi
+  // dari settings saat pertama kali settings dimuat, supaya polling/SSE
+  // tidak menimpa pilihan kasir yang sedang diubah.
+  const [printerDraft, setPrinterDraft] = useState(null)
+  const [savingPrinter, setSavingPrinter] = useState(false)
+  const [printerMessage, setPrinterMessage] = useState('')
 
   // History.
   const [history, setHistory] = useState([])
@@ -353,7 +364,34 @@ export default function CashierPage() {
     setSelectedBill(null)
     setHistory([])
     setManualLines([])
+    setPrinterDraft(null)
+    setPrinterMessage('')
     setLoginError('')
+  }
+
+  // Isi draft printer sekali saat settings pertama kali dimuat.
+  useEffect(() => {
+    if (settings && printerDraft === null) {
+      setPrinterDraft({
+        printer_enabled: settings.printer_enabled,
+        drawer_enabled: settings.drawer_enabled,
+      })
+    }
+  }, [settings, printerDraft])
+
+  async function handleSavePrinter() {
+    if (!printerDraft) return
+    setSavingPrinter(true)
+    setPrinterMessage('')
+    try {
+      const saved = await updatePrinterSettings(printerDraft)
+      setSettings((prev) => ({ ...(prev || {}), ...saved }))
+      setPrinterMessage('Saklar printer & laci disimpan.')
+    } catch (err) {
+      if (!handleAuthError(err)) setPrinterMessage(err.message)
+    } finally {
+      setSavingPrinter(false)
+    }
   }
 
   // --- Pesanan manual: modal varian, sama polanya dengan pelanggan ---
@@ -618,6 +656,41 @@ export default function CashierPage() {
           </p>
         )}
 
+        <section className="cashier-card" aria-label="Printer dan laci">
+          <h2>Printer &amp; Laci</h2>
+          <p className="cashier-muted cashier-small">
+            Saklar utama untuk semuanya. Kalau OFF, pembayaran tetap jalan,
+            hanya tidak ada cetak dan laci tidak terbuka. Pengaturan lengkap
+            (mode gabung/pisah, model printer) ada di Admin &gt; Pengaturan.
+            Printer kasir: {settings?.cashier_printer_model || 'HS-KH80UL'} ({settings?.cashier_printer_width_mm || 80}mm,{' '}
+            {settings?.cashier_printer_connection || 'usb'}).
+          </p>
+          {printerDraft && (
+            <div className="cashier-row-actions">
+              <label className="cashier-check">
+                <input
+                  type="checkbox"
+                  checked={printerDraft.printer_enabled}
+                  onChange={(e) => setPrinterDraft({ ...printerDraft, printer_enabled: e.target.checked })}
+                />
+                Printer &amp; laci aktif
+              </label>
+              <label className="cashier-check">
+                <input
+                  type="checkbox"
+                  checked={printerDraft.drawer_enabled}
+                  onChange={(e) => setPrinterDraft({ ...printerDraft, drawer_enabled: e.target.checked })}
+                />
+                Laci aktif
+              </label>
+              <button type="button" onClick={handleSavePrinter} disabled={savingPrinter}>
+                {savingPrinter ? 'Menyimpan…' : 'Simpan saklar'}
+              </button>
+            </div>
+          )}
+          {printerMessage && <p className="cashier-muted cashier-small">{printerMessage}</p>}
+        </section>
+
         {loadError && (
           <div className="cashier-alert cashier-alert--error" role="alert">
             <p>{loadError}</p>
@@ -707,7 +780,10 @@ export default function CashierPage() {
                   Pembayaran berhasil: {lastPayment.bill_code} (Meja{' '}
                   {lastPayment.table_number}). Total {formatRupiah(lastPayment.total)},
                   dibayar {formatRupiah(lastPayment.amount_paid)}, kembalian{' '}
-                  {formatRupiah(lastPayment.change)}. Meja sudah kosong.
+                  {formatRupiah(lastPayment.change)}. Meja sudah kosong.{' '}
+                  {settings?.printer_enabled
+                    ? 'Printer & laci aktif — cetak fisik diuji di tahap hardware berikutnya, jadi struk belum tercetak otomatis di sini.'
+                    : 'Printer & laci nonaktif — tidak ada cetak dan laci tidak terbuka.'}
                 </p>
               )}
               {!selectedBill ? (
@@ -857,8 +933,9 @@ export default function CashierPage() {
                   </button>
                   <p className="cashier-muted cashier-small">
                     Pembayaran ini melunasi semua pesanan di meja ini
-                    sekaligus. Belum ada cetak struk atau buka laci otomatis
-                    di langkah ini.
+                    sekaligus. {settings?.printer_enabled
+                      ? 'Printer & laci aktif, tapi cetak fisik diuji di tahap hardware berikutnya.'
+                      : 'Printer & laci sedang nonaktif, jadi tidak ada cetak dan laci tidak terbuka.'}
                   </p>
                 </>
               )}

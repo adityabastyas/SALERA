@@ -122,7 +122,8 @@ func orderErr(err error) (int, string) {
 	case strings.Contains(msg, "meja tidak ditemukan"):
 		return http.StatusNotFound, msg
 	case strings.Contains(msg, "stok"), strings.Contains(msg, "menu tidak"),
-		strings.Contains(msg, "tidak aktif"), strings.Contains(msg, "varian"),
+		strings.Contains(msg, "tidak aktif"), strings.Contains(msg, "dinonaktifkan"),
+		strings.Contains(msg, "varian"),
 		strings.Contains(msg, "item kosong"), strings.Contains(msg, "qty"):
 		return http.StatusBadRequest, msg
 	default:
@@ -167,12 +168,17 @@ func (s *Server) createOrderOnce(body createOrderInput, source string, sendToKit
 	}
 	defer tx.Rollback()
 
-	// 1. Meja harus ada.
+	// 1. Meja harus ada dan aktif. Meja yang dinonaktifkan admin tidak
+	// bisa menerima pesanan baru, walau QR lamanya masih tersimpan.
 	var tableNumber int
-	if err := tx.QueryRow("SELECT number FROM tables WHERE id = ?", body.TableID).Scan(&tableNumber); err == sql.ErrNoRows {
+	var tableActive int
+	if err := tx.QueryRow("SELECT number, is_active FROM tables WHERE id = ?", body.TableID).Scan(&tableNumber, &tableActive); err == sql.ErrNoRows {
 		return nil, fmt.Errorf("meja tidak ditemukan")
 	} else if err != nil {
 		return nil, err
+	}
+	if tableActive != 1 {
+		return nil, fmt.Errorf("meja sudah dinonaktifkan, pilih meja aktif")
 	}
 
 	// 2. Nomor bill: SLR-<nomor meja>-<urutan pesanan meja itu, 3 digit>.

@@ -50,15 +50,6 @@
   padding: 0 20px 96px;
 }
 
-.demo-note {
-  background: var(--ink);
-  color: #fff;
-  border-radius: 12px;
-  padding: 10px 14px;
-  margin: 16px 0;
-  font-size: 14px;
-}
-
 .steps {
   list-style: none;
   display: flex;

@@ -18,7 +18,9 @@ import {
   resetUserPassword,
   tableQRUrl,
   updateMenu,
+  updatePrinterSettings,
   updateSettings,
+  updateTable,
   updateUser,
 } from '../../api/client.js'
 import MenuPhoto from '../../components/MenuPhoto.jsx'
@@ -26,9 +28,12 @@ import './AdminPage.css'
 
 // Admin: rute /admin, KHUSUS role admin. Akun kasir yang login hanya
 // melihat pesan khusus admin dan tombol keluar, tanpa isi Admin.
-// Empat tab: Meja (tambah meja + QR), Menu (tambah/ubah/nonaktifkan,
-// varian, stok), Pengaturan (routing + Tax), User (tambah user, ubah
-// role, nonaktifkan, reset password, ganti password sendiri).
+// Empat tab: Meja (tambah/ubah nama/nonaktifkan meja + QR), Menu
+// (tambah/ubah/nonaktifkan, varian, stok), Pengaturan (routing + Tax +
+// printer & laci), User (tambah user, ubah role, nonaktifkan, reset
+// password, ganti password sendiri).
+// Tidak ada hapus meja atau hapus user permanen: meja/user dinonaktifkan
+// supaya history pesanan dan pembayaran tetap utuh.
 // Tidak ada hapus user permanen: user dinonaktifkan supaya history
 // pembayaran tetap utuh. Pengaman akun sendiri dan admin aktif terakhir
 // ditegakkan backend; frontend menonaktifkan tombol yang sama untuk
@@ -79,6 +84,9 @@ export default function AdminPage() {
   const [tableNumber, setTableNumber] = useState('')
   const [tableName, setTableName] = useState('')
   const [savingTable, setSavingTable] = useState(false)
+  const [editingTableId, setEditingTableId] = useState(null)
+  const [editingTableName, setEditingTableName] = useState('')
+  const [savingTableEdit, setSavingTableEdit] = useState(false)
 
   const [menuSearch, setMenuSearch] = useState('')
   const [menuCategory, setMenuCategory] = useState('all')
@@ -93,6 +101,24 @@ export default function AdminPage() {
     tax_label: 'Tax',
   })
   const [savingSettings, setSavingSettings] = useState(false)
+
+  // Pengaturan printer & laci. Default mengikuti hardware kasir yang ada:
+  // HS-KH80UL 80mm ESC/POS USB di atas laci uang; printer dapur belum
+  // terpasang. Pengaturan ini boleh diubah admin dan kasir.
+  const [printerForm, setPrinterForm] = useState({
+    printer_enabled: true,
+    printer_mode: 'gabung',
+    cashier_printer_enabled: true,
+    cashier_printer_model: 'HS-KH80UL',
+    cashier_printer_connection: 'usb',
+    cashier_printer_width_mm: 80,
+    kitchen_printer_enabled: false,
+    kitchen_printer_model: '',
+    kitchen_printer_connection: 'usb',
+    kitchen_printer_width_mm: 80,
+    drawer_enabled: true,
+  })
+  const [savingPrinter, setSavingPrinter] = useState(false)
 
   const [newUsername, setNewUsername] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -123,7 +149,7 @@ export default function AdminPage() {
     setLoadError('')
     try {
       const [freshTables, freshCategories, freshMenu, freshSettings, freshUsers] =
-        await Promise.all([getTables(), getCategories(), getAdminMenu(), getSettings(), getUsers()])
+        await Promise.all([getTables(true), getCategories(), getAdminMenu(), getSettings(), getUsers()])
       setTables(freshTables)
       setCategories(freshCategories)
       setMenu(freshMenu)
@@ -135,6 +161,19 @@ export default function AdminPage() {
         tax_enabled: freshSettings.tax_enabled,
         taxPercentText: String(freshSettings.tax_percent),
         tax_label: freshSettings.tax_label,
+      })
+      setPrinterForm({
+        printer_enabled: freshSettings.printer_enabled,
+        printer_mode: freshSettings.printer_mode,
+        cashier_printer_enabled: freshSettings.cashier_printer_enabled,
+        cashier_printer_model: freshSettings.cashier_printer_model || '',
+        cashier_printer_connection: freshSettings.cashier_printer_connection,
+        cashier_printer_width_mm: freshSettings.cashier_printer_width_mm,
+        kitchen_printer_enabled: freshSettings.kitchen_printer_enabled,
+        kitchen_printer_model: freshSettings.kitchen_printer_model || '',
+        kitchen_printer_connection: freshSettings.kitchen_printer_connection,
+        kitchen_printer_width_mm: freshSettings.kitchen_printer_width_mm,
+        drawer_enabled: freshSettings.drawer_enabled,
       })
     } catch (err) {
       if (!handleAuthError(err)) {
@@ -187,7 +226,7 @@ export default function AdminPage() {
     setNotice('')
     try {
       await createTable({ number, name: tableName.trim() })
-      const freshTables = await getTables()
+      const freshTables = await getTables(true)
       setTables(freshTables)
       setTableNumber('')
       setTableName('')
@@ -196,6 +235,53 @@ export default function AdminPage() {
       showError(err)
     } finally {
       setSavingTable(false)
+    }
+  }
+
+  function startEditTable(table) {
+    setEditingTableId(table.id)
+    setEditingTableName(table.name)
+    setActionError('')
+  }
+
+  async function handleSaveTableName(event, table) {
+    event.preventDefault()
+    const name = editingTableName.trim()
+    if (!name) {
+      setActionError('Nama meja tidak boleh kosong.')
+      return
+    }
+    setSavingTableEdit(true)
+    setActionError('')
+    setNotice('')
+    try {
+      await updateTable(table.id, { name })
+      setTables(await getTables(true))
+      setEditingTableId(null)
+      setNotice(`Nama meja diubah menjadi "${name}". Nomor meja dan QR-nya tidak berubah.`)
+    } catch (err) {
+      showError(err)
+    } finally {
+      setSavingTableEdit(false)
+    }
+  }
+
+  async function handleToggleTable(table) {
+    const toActive = !table.is_active
+    if (!toActive && !window.confirm(`Nonaktifkan ${table.name}? Meja yang masih ada tagihan belum lunas tidak bisa dinonaktifkan. History meja ini tetap tersimpan.`)) {
+      return
+    }
+    setSavingTableEdit(true)
+    setActionError('')
+    setNotice('')
+    try {
+      await updateTable(table.id, { is_active: toActive })
+      setTables(await getTables(true))
+      setNotice(`${table.name} ${toActive ? 'diaktifkan lagi' : 'dinonaktifkan'}. ${toActive ? 'QR-nya bisa dipakai lagi.' : 'QR-nya tidak bisa dipakai sampai diaktifkan lagi.'}`)
+    } catch (err) {
+      showError(err)
+    } finally {
+      setSavingTableEdit(false)
     }
   }
 
@@ -392,6 +478,42 @@ export default function AdminPage() {
       showError(err)
     } finally {
       setSavingSettings(false)
+    }
+  }
+
+  async function handleSavePrinterSettings(event) {
+    event.preventDefault()
+    if (printerForm.cashier_printer_enabled && !printerForm.cashier_printer_model.trim()) {
+      setActionError('Model printer kasir wajib diisi kalau printer kasir diaktifkan.')
+      return
+    }
+    if (printerForm.kitchen_printer_enabled && !printerForm.kitchen_printer_model.trim()) {
+      setActionError('Model printer dapur wajib diisi kalau printer dapur diaktifkan.')
+      return
+    }
+    setSavingPrinter(true)
+    setActionError('')
+    setNotice('')
+    try {
+      const saved = await updatePrinterSettings({
+        printer_enabled: printerForm.printer_enabled,
+        printer_mode: printerForm.printer_mode,
+        cashier_printer_enabled: printerForm.cashier_printer_enabled,
+        cashier_printer_model: printerForm.cashier_printer_model.trim(),
+        cashier_printer_connection: printerForm.cashier_printer_connection,
+        cashier_printer_width_mm: Number(printerForm.cashier_printer_width_mm),
+        kitchen_printer_enabled: printerForm.kitchen_printer_enabled,
+        kitchen_printer_model: printerForm.kitchen_printer_model.trim(),
+        kitchen_printer_connection: printerForm.kitchen_printer_connection,
+        kitchen_printer_width_mm: Number(printerForm.kitchen_printer_width_mm),
+        drawer_enabled: printerForm.drawer_enabled,
+      })
+      setSettings((prev) => ({ ...(prev || {}), ...saved }))
+      setNotice('Pengaturan printer & laci disimpan. Ini pengaturan saja: cetak fisik ke printer USB diuji di tahap hardware berikutnya.')
+    } catch (err) {
+      showError(err)
+    } finally {
+      setSavingPrinter(false)
     }
   }
 
@@ -652,9 +774,12 @@ export default function AdminPage() {
             <section className="admin-card">
               <h2>Tambah Meja</h2>
               <p className="admin-muted admin-small">
-                Nomor meja harus unik. Nama boleh dikosongkan, backend memberi nama default
-                &quot;Meja N&quot;. Meja yang sudah ada tidak bisa diubah atau dihapus dari
-                Admin ini.
+                Nomor meja harus unik dan tidak bisa diubah, karena nomor itu
+                identitas QR dan kode tagihan meja tersebut. Nama meja bisa
+                diubah di daftar di bawah. Meja tidak dihapus permanen:
+                meja dinonaktifkan supaya history-nya tetap tersimpan dan
+                bisa diaktifkan lagi. Meja yang masih ada tagihan belum
+                lunas tidak bisa dinonaktifkan.
               </p>
               <form onSubmit={handleAddTable}>
                 <label className="admin-field">
@@ -678,22 +803,60 @@ export default function AdminPage() {
                 <ul className="admin-table-list">
                   {tables.map((table) => (
                     <li key={table.id} className="admin-table-row">
-                      <img className="admin-qr" src={tableQRUrl(table.id)} alt={`QR ${table.name}`} width="120" height="120" loading="lazy" />
+                      {table.is_active ? (
+                        <img className="admin-qr" src={tableQRUrl(table.id)} alt={`QR ${table.name}`} width="120" height="120" loading="lazy" />
+                      ) : (
+                        <div className="admin-qr admin-qr--off" aria-label={`QR ${table.name} nonaktif`}>
+                          QR nonaktif
+                        </div>
+                      )}
                       <div>
-                        <strong>
-                          {table.name} · {table.status === 'terisi' ? 'Terisi' : 'Kosong'}
-                        </strong>
-                        <p className="admin-muted admin-small">{table.qr_code}</p>
+                        {editingTableId === table.id ? (
+                          <form onSubmit={(e) => handleSaveTableName(e, table)}>
+                            <label className="admin-field">
+                              <span>Nama meja (nomor {table.number} tidak berubah)</span>
+                              <input type="text" value={editingTableName} onChange={(e) => setEditingTableName(e.target.value)} required />
+                            </label>
+                            <div className="admin-row-actions">
+                              <button type="submit" disabled={savingTableEdit}>
+                                {savingTableEdit ? 'Menyimpan…' : 'Simpan nama'}
+                              </button>
+                              <button type="button" onClick={() => setEditingTableId(null)}>
+                                Batal
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <>
+                            <strong>
+                              {table.name} · {table.status === 'terisi' ? 'Terisi' : 'Kosong'}
+                              {!table.is_active && ' · Nonaktif'}
+                            </strong>
+                            <p className="admin-muted admin-small">{table.qr_code}</p>
+                          </>
+                        )}
                         <div className="admin-row-actions">
-                          <button type="button" onClick={() => handleCopyLink(table)}>
-                            Salin link
+                          {table.is_active && (
+                            <>
+                              <button type="button" onClick={() => handleCopyLink(table)}>
+                                Salin link
+                              </button>
+                              <button type="button" onClick={() => handleDownloadQR(table)}>
+                                Unduh QR
+                              </button>
+                              <a href={table.qr_code} target="_blank" rel="noreferrer">
+                                Buka halaman pelanggan
+                              </a>
+                            </>
+                          )}
+                          {editingTableId !== table.id && (
+                            <button type="button" onClick={() => startEditTable(table)}>
+                              Ubah nama
+                            </button>
+                          )}
+                          <button type="button" onClick={() => handleToggleTable(table)} disabled={savingTableEdit}>
+                            {table.is_active ? 'Nonaktifkan meja' : 'Aktifkan lagi'}
                           </button>
-                          <button type="button" onClick={() => handleDownloadQR(table)}>
-                            Unduh QR
-                          </button>
-                          <a href={table.qr_code} target="_blank" rel="noreferrer">
-                            Buka halaman pelanggan
-                          </a>
                         </div>
                       </div>
                     </li>
@@ -942,6 +1105,108 @@ export default function AdminPage() {
               </label>
               <button type="submit" className="admin-login-button" disabled={savingSettings}>
                 {savingSettings ? 'Menyimpan…' : 'Simpan Pengaturan'}
+              </button>
+            </form>
+            <hr />
+            <h2>Printer &amp; Laci</h2>
+            <p className="admin-muted">
+              Saklar utama mematikan printer dan laci sekaligus; pesanan dan
+              pembayaran tetap jalan, hanya tidak ada cetak dan laci tidak
+              terbuka. Pengaturan ini boleh diubah admin dan kasir. Ini
+              pengaturan saja: cetak fisik ke printer USB di tablet diuji di
+              tahap hardware berikutnya. Printer kasir yang ada: HS-KH80UL,
+              80mm, ESC/POS, USB, di atas laci uang, tersambung ke tablet
+              kasir lewat hub USB.
+            </p>
+            {settings && (
+              <p className="admin-muted admin-small">
+                Saat ini: {settings.printer_enabled ? 'Printer & laci aktif' : 'Printer & laci nonaktif'} · Mode{' '}
+                {settings.printer_mode === 'pisah' ? 'pisah' : 'gabung'} · Printer kasir{' '}
+                {settings.cashier_printer_enabled ? `${settings.cashier_printer_model || '(tanpa model)'} (${settings.cashier_printer_width_mm}mm)` : 'nonaktif'} · Printer dapur{' '}
+                {settings.kitchen_printer_enabled ? `${settings.kitchen_printer_model || '(tanpa model)'} (${settings.kitchen_printer_width_mm}mm)` : 'belum terpasang/nonaktif'} · Laci{' '}
+                {settings.drawer_enabled ? 'aktif' : 'nonaktif'}
+              </p>
+            )}
+            <form onSubmit={handleSavePrinterSettings}>
+              <label className="admin-check">
+                <input type="checkbox" checked={printerForm.printer_enabled} onChange={(e) => setPrinterForm({ ...printerForm, printer_enabled: e.target.checked })} />
+                Printer &amp; laci aktif (saklar utama untuk semuanya)
+              </label>
+              <fieldset className="admin-variant-group">
+                <legend>Mode printer &amp; laci saat bayar lunas</legend>
+                {[
+                  ['gabung', 'Gabung — cetak struk dan buka laci sekaligus'],
+                  ['pisah', 'Pisah — cetak dan buka laci diatur terpisah, tetap otomatis tanpa tombol manual'],
+                ].map(([value, label]) => (
+                  <label key={value} className="admin-check">
+                    <input
+                      type="radio"
+                      name="printer-mode"
+                      checked={printerForm.printer_mode === value}
+                      onChange={() => setPrinterForm({ ...printerForm, printer_mode: value })}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+              <fieldset className="admin-variant-group">
+                <legend>Printer kasir</legend>
+                <label className="admin-check">
+                  <input type="checkbox" checked={printerForm.cashier_printer_enabled} onChange={(e) => setPrinterForm({ ...printerForm, cashier_printer_enabled: e.target.checked })} />
+                  Printer kasir aktif
+                </label>
+                <label className="admin-field">
+                  <span>Model printer kasir</span>
+                  <input type="text" value={printerForm.cashier_printer_model} onChange={(e) => setPrinterForm({ ...printerForm, cashier_printer_model: e.target.value })} placeholder="HS-KH80UL" />
+                </label>
+                <label className="admin-field">
+                  <span>Sambungan printer kasir</span>
+                  <select value={printerForm.cashier_printer_connection} onChange={(e) => setPrinterForm({ ...printerForm, cashier_printer_connection: e.target.value })}>
+                    <option value="usb">USB</option>
+                    <option value="ethernet">Ethernet</option>
+                    <option value="bluetooth">Bluetooth</option>
+                  </select>
+                </label>
+                <label className="admin-field">
+                  <span>Lebar kertas printer kasir</span>
+                  <select value={printerForm.cashier_printer_width_mm} onChange={(e) => setPrinterForm({ ...printerForm, cashier_printer_width_mm: Number(e.target.value) })}>
+                    <option value={80}>80mm</option>
+                    <option value={58}>58mm</option>
+                  </select>
+                </label>
+              </fieldset>
+              <fieldset className="admin-variant-group">
+                <legend>Printer dapur (rencana, belum terpasang)</legend>
+                <label className="admin-check">
+                  <input type="checkbox" checked={printerForm.kitchen_printer_enabled} onChange={(e) => setPrinterForm({ ...printerForm, kitchen_printer_enabled: e.target.checked })} />
+                  Printer dapur aktif
+                </label>
+                <label className="admin-field">
+                  <span>Model printer dapur</span>
+                  <input type="text" value={printerForm.kitchen_printer_model} onChange={(e) => setPrinterForm({ ...printerForm, kitchen_printer_model: e.target.value })} placeholder="Belum ada" />
+                </label>
+                <label className="admin-field">
+                  <span>Sambungan printer dapur</span>
+                  <select value={printerForm.kitchen_printer_connection} onChange={(e) => setPrinterForm({ ...printerForm, kitchen_printer_connection: e.target.value })}>
+                    <option value="usb">USB</option>
+                    <option value="ethernet">Ethernet</option>
+                    <option value="bluetooth">Bluetooth</option>
+                  </select>
+                </label>
+                <label className="admin-field">
+                  <span>Lebar kertas printer dapur</span>
+                  <select value={printerForm.kitchen_printer_width_mm} onChange={(e) => setPrinterForm({ ...printerForm, kitchen_printer_width_mm: Number(e.target.value) })}>
+                    <option value={80}>80mm</option>
+                    <option value={58}>58mm</option>
+                  </select>
+                </label>
+              </fieldset>
+              <label className="admin-check">
+                <input type="checkbox" checked={printerForm.drawer_enabled} onChange={(e) => setPrinterForm({ ...printerForm, drawer_enabled: e.target.checked })} />
+                Laci uang aktif (terbuka otomatis setelah bayar tunai lunas, tanpa tombol manual)
+              </label>
+              <button type="submit" className="admin-login-button" disabled={savingPrinter}>
+                {savingPrinter ? 'Menyimpan…' : 'Simpan Printer & Laci'}
               </button>
             </form>
           </section>

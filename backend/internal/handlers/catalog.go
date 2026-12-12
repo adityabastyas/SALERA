@@ -12,11 +12,12 @@ import (
 // Model katalog yang dikirim sebagai JSON.
 
 type Table struct {
-	ID     int64  `json:"id"`
-	Number int    `json:"number"`
-	Name   string `json:"name"`
-	QRCode string `json:"qr_code"` // URL halaman pelanggan untuk meja ini
-	Status string `json:"status"`  // kosong | terisi
+	ID       int64  `json:"id"`
+	Number   int    `json:"number"`
+	Name     string `json:"name"`
+	QRCode   string `json:"qr_code"`   // URL halaman pelanggan untuk meja ini
+	Status   string `json:"status"`    // kosong | terisi
+	IsActive bool   `json:"is_active"` // false = dinonaktifkan admin, QR/pesanan ditolak
 }
 
 type Category struct {
@@ -53,8 +54,15 @@ type MenuItem struct {
 // --- Meja ---
 
 // GET /api/tables — publik (pelanggan perlu tahu meja mana yang ada).
+// Default hanya meja aktif. ?all=1 menampilkan juga meja nonaktif
+// (untuk Admin, supaya bisa diaktifkan lagi), seperti menu.
 func (s *Server) ListTables(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.DB.Query("SELECT id, number, name, status FROM tables ORDER BY number")
+	query := "SELECT id, number, name, status, is_active FROM tables"
+	if r.URL.Query().Get("all") != "1" {
+		query += " WHERE is_active = 1"
+	}
+	query += " ORDER BY number"
+	rows, err := s.DB.Query(query)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "gagal membaca meja")
 		return
@@ -63,10 +71,12 @@ func (s *Server) ListTables(w http.ResponseWriter, r *http.Request) {
 	tables := []Table{}
 	for rows.Next() {
 		var t Table
-		if err := rows.Scan(&t.ID, &t.Number, &t.Name, &t.Status); err != nil {
+		var active int
+		if err := rows.Scan(&t.ID, &t.Number, &t.Name, &t.Status, &active); err != nil {
 			writeError(w, http.StatusInternalServerError, "gagal membaca meja")
 			return
 		}
+		t.IsActive = active == 1
 		t.QRCode = s.customerURL(t.Number)
 		tables = append(tables, t)
 	}
@@ -93,7 +103,7 @@ func (s *Server) CreateTable(w http.ResponseWriter, r *http.Request) {
 	}
 	now := nowStr()
 	res, err := s.DB.Exec(
-		"INSERT INTO tables(number, name, qr_code, status, created_at) VALUES(?, ?, ?, 'kosong', ?)",
+		"INSERT INTO tables(number, name, qr_code, status, is_active, created_at) VALUES(?, ?, ?, 'kosong', 1, ?)",
 		body.Number, body.Name, s.customerURL(body.Number), now)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
@@ -104,7 +114,81 @@ func (s *Server) CreateTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := res.LastInsertId()
-	writeJSON(w, http.StatusCreated, Table{ID: id, Number: body.Number, Name: body.Name, QRCode: s.customerURL(body.Number), Status: "kosong"})
+	writeJSON(w, http.StatusCreated, Table{ID: id, Number: body.Number, Name: body.Name, QRCode: s.customerURL(body.Number), Status: "kosong", IsActive: true})
+}
+
+// PATCH /api/tables/{id} — admin. Body: {name?, is_active?}.
+// Nama meja boleh diubah kapan saja; nomor meja TIDAK bisa diubah karena
+// nomor itu identitas QR dan kode tagihan meja tersebut.
+// Menonaktifkan meja diblokir kalau meja masih terisi / masih ada pesanan
+// yang belum lunas, supaya tagihan tidak hilang. Meja dinonaktifkan bukan
+// dihapus: history tetap utuh dan meja bisa diaktifkan lagi.
+func (s *Server) UpdateTable(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id meja tidak valid")
+		return
+	}
+	var body struct {
+		Name     *string `json:"name"`
+		IsActive *bool   `json:"is_active"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var current Table
+	var active int
+	if err := s.DB.QueryRow("SELECT id, number, name, status, is_active FROM tables WHERE id = ?", id).
+		Scan(&current.ID, &current.Number, &current.Name, &current.Status, &active); err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "meja tidak ditemukan")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca meja")
+		return
+	}
+	current.IsActive = active == 1
+	current.QRCode = s.customerURL(current.Number)
+
+	if body.Name != nil {
+		name := strings.TrimSpace(*body.Name)
+		if name == "" {
+			writeError(w, http.StatusBadRequest, "nama meja tidak boleh kosong")
+			return
+		}
+		if _, err := s.DB.Exec("UPDATE tables SET name = ? WHERE id = ?", name, id); err != nil {
+			writeError(w, http.StatusInternalServerError, "gagal mengubah nama meja")
+			return
+		}
+		current.Name = name
+	}
+	if body.IsActive != nil && *body.IsActive != current.IsActive {
+		if !*body.IsActive {
+			var unpaid int
+			if err := s.DB.QueryRow(
+				"SELECT COUNT(*) FROM orders WHERE table_id = ? AND status IN ('baru','dimasak','siap')", id,
+			).Scan(&unpaid); err != nil {
+				writeError(w, http.StatusInternalServerError, "gagal memeriksa tagihan meja")
+				return
+			}
+			if current.Status != "kosong" || unpaid > 0 {
+				writeError(w, http.StatusConflict, "meja masih ada tagihan belum lunas, lunasi dulu sebelum dinonaktifkan")
+				return
+			}
+			if _, err := s.DB.Exec("UPDATE tables SET is_active = 0 WHERE id = ?", id); err != nil {
+				writeError(w, http.StatusInternalServerError, "gagal menonaktifkan meja")
+				return
+			}
+			current.IsActive = false
+		} else {
+			if _, err := s.DB.Exec("UPDATE tables SET is_active = 1 WHERE id = ?", id); err != nil {
+				writeError(w, http.StatusInternalServerError, "gagal mengaktifkan meja")
+				return
+			}
+			current.IsActive = true
+		}
+	}
+	writeJSON(w, http.StatusOK, current)
 }
 
 // GET /api/tables/{id}/qr — publik. Mengembalikan gambar PNG QR meja.
@@ -116,11 +200,16 @@ func (s *Server) TableQR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var number int
-	if err := s.DB.QueryRow("SELECT number FROM tables WHERE id = ?", id).Scan(&number); err == sql.ErrNoRows {
+	var active int
+	if err := s.DB.QueryRow("SELECT number, is_active FROM tables WHERE id = ?", id).Scan(&number, &active); err == sql.ErrNoRows {
 		writeError(w, http.StatusNotFound, "meja tidak ditemukan")
 		return
 	} else if err != nil {
 		writeError(w, http.StatusInternalServerError, "gagal membaca meja")
+		return
+	}
+	if active != 1 {
+		writeError(w, http.StatusNotFound, "meja sudah dinonaktifkan")
 		return
 	}
 	png, err := qrcode.Encode(s.customerURL(number), qrcode.Medium, 256)

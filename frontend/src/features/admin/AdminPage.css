@@ -217,6 +217,20 @@
   flex-shrink: 0;
 }
 
+.admin-qr--off {
+  width: 120px;
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--muted);
+  background: var(--surface-muted);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px;
+}
+
 .admin-row-actions {
   display: flex;
   gap: 8px;

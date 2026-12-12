@@ -59,7 +59,20 @@ func Migrate(conn *sql.DB, schema string) error {
 // PRAGMA table_info dipakai untuk mengecek, supaya fungsi ini aman
 // dijalankan setiap kali server start.
 func EnsureUsersActiveColumn(conn *sql.DB, alterSQL string) error {
-	rows, err := conn.Query("PRAGMA table_info(users)")
+	return ensureColumn(conn, "users", "is_active", alterSQL)
+}
+
+// EnsureTablesActiveColumn menjalankan migrasi 003 (kolom is_active di
+// tabel tables) hanya kalau kolom itu belum ada. Alasannya sama seperti
+// migrasi 002: meja dinonaktifkan, bukan dihapus, supaya history tetap utuh.
+func EnsureTablesActiveColumn(conn *sql.DB, alterSQL string) error {
+	return ensureColumn(conn, "tables", "is_active", alterSQL)
+}
+
+// ensureColumn menambahkan satu kolom dengan ALTER TABLE hanya kalau
+// kolom itu belum ada di tabel tersebut. Dipakai migrasi 002 dan 003.
+func ensureColumn(conn *sql.DB, table, column, alterSQL string) error {
+	rows, err := conn.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {
 		return err
 	}
@@ -74,7 +87,7 @@ func EnsureUsersActiveColumn(conn *sql.DB, alterSQL string) error {
 			rows.Close()
 			return err
 		}
-		if name == "is_active" {
+		if name == column {
 			hasColumn = true
 		}
 	}

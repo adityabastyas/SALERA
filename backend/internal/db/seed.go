@@ -135,12 +135,25 @@ func Seed(conn *sql.DB) error {
 		}
 	}
 
-	// 5. Pengaturan: mode kirim pesanan + Tax.
+	// 5. Pengaturan: mode kirim pesanan + Tax + printer & laci.
+	// Printer kasir default mengikuti hardware yang ada: HS-KH80UL 80mm
+	// ESC/POS USB di atas laci uang. Printer dapur belum terpasang.
 	settings := map[string]string{
-		"routing_mode": "keduanya", // dapur | kasir | keduanya
-		"tax_enabled":  "1",
-		"tax_percent":  "10",
-		"tax_label":    "Tax",
+		"routing_mode":               "keduanya", // dapur | kasir | keduanya
+		"tax_enabled":                "1",
+		"tax_percent":                "10",
+		"tax_label":                  "Tax",
+		"printer_enabled":            "1",
+		"printer_mode":               "gabung", // gabung | pisah
+		"cashier_printer_enabled":    "1",
+		"cashier_printer_model":      "HS-KH80UL",
+		"cashier_printer_connection": "usb",
+		"cashier_printer_width_mm":   "80",
+		"kitchen_printer_enabled":    "0",
+		"kitchen_printer_model":      "",
+		"kitchen_printer_connection": "usb",
+		"kitchen_printer_width_mm":   "80",
+		"drawer_enabled":             "1",
 	}
 	for k, v := range settings {
 		if _, err := tx.Exec("INSERT INTO settings(key, value) VALUES(?, ?)", k, v); err != nil {
