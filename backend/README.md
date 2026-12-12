@@ -70,13 +70,14 @@ Akun ini dibuat otomatis **hanya kalau database masih kosong**:
 
 | Username | Password | Role |
 |---|---|---|
-| `admin` | `admin123` | Admin: kelola meja, menu, user (nanti), dan pengaturan |
+| `admin` | `admin123` | Admin: kelola meja, menu, user, dan pengaturan |
 | `kasir` | `kasir123` | Kasir: pesanan manual, pembayaran, history |
 
 > ⚠️ Password default ini hanya untuk demo. Ganti passwordnya sebelum
-> dipakai di resto beneran (fitur ganti password / kelola user menyusul
-> di tahap berikutnya; untuk sekarang, ubah lewat database atau minta
-> dibuatkan endpointnya).
+> dipakai di resto beneran: login sebagai admin, buka halaman Admin di
+> frontend dan ganti password lewat tab User, atau pakai endpoint
+> `POST /api/auth/change-password`. Jangan lupa ganti `JWT_SECRET` di
+> `.env` juga.
 
 Cara login lewat terminal (curl):
 
@@ -100,10 +101,13 @@ backend/
 │                            # Mulai baca dari sini, lalu ke handlers.
 ├── go.mod                   # Nama modul + daftar library (versi terkunci di go.sum).
 ├── migrations/
-│   └── 001_schema.sql       # Semua tabel. Dibaca otomatis saat start (go:embed).
+│   ├── 001_schema.sql       # Semua tabel. Dibaca otomatis saat start (go:embed).
+│   └── 002_users_is_active.sql # Kolom is_active untuk database lama;
+│                            # dijalankan hanya kalau kolomnya belum ada.
 ├── internal/
 │   ├── db/
-│   │   ├── db.go            # Open(), Migrate(), Get/SetSetting(), CalcTax().
+│   │   ├── db.go            # Open(), Migrate(), EnsureUsersActiveColumn(),
+│   │   │                    # Get/SetSetting(), CalcTax().
 │   │   └── seed.go          # Data awal: 2 user, meja 1-8, 4 kategori,
 │   │                        # 13 menu prototype, 1 contoh varian, pengaturan.
 │   ├── auth/
@@ -114,6 +118,7 @@ backend/
 │       ├── helpers.go       # Server, RequireAuth, parse token, taxSettings().
 │       ├── util.go          # nowStr() dan helper JSON kecil.
 │       ├── auth_handlers.go # POST /api/auth/login, GET /api/me.
+│       ├── users.go         # Kelola user (admin) + ganti password sendiri.
 │       ├── catalog.go       # Meja, kategori, menu, QR meja.
 │       ├── orders.go        # Buat pesanan, status dapur, batal, manual.
 │       ├── bills.go         # Tagihan per meja, bayar, history.
@@ -167,13 +172,18 @@ Header untuk endpoint staf: `Authorization: Bearer <token>`
 |---|---|---|
 | `GET /api/health` | Publik | Cek server hidup |
 | `POST /api/auth/login` | Publik | `{username, password}` → `{token, user}` |
+| `POST /api/auth/change-password` | Staf | Ganti password sendiri `{current_password, new_password}` |
+| `GET /api/users` | Admin | Daftar user (tanpa hash password) |
+| `POST /api/users` | Admin | Tambah user `{username, password, role}` |
+| `PATCH /api/users/{id}` | Admin | Ubah role / status aktif `{role?, is_active?}` |
+| `PATCH /api/users/{id}/password` | Admin | Reset password user lain `{password}` |
 | `GET /api/me` | Staf | User dari token |
 | `GET /api/tables` | Publik | Daftar meja + URL QR |
 | `POST /api/tables` | Admin | Tambah meja `{number, name?}` |
 | `GET /api/tables/{id}/qr` | Publik | Gambar PNG QR meja |
 | `GET /api/tables/{id}/bill` | Staf | Tagihan meja (bayar manual) |
 | `GET /api/categories` | Publik | Daftar kategori |
-| `GET /api/menu?category_id=&q=` | Publik | Daftar menu aktif, beserta varian |
+| `GET /api/menu?category_id=&q=` | Publik | Daftar menu aktif, beserta varian (`?all=1` untuk admin: termasuk nonaktif) |
 | `POST /api/menu` | Admin | Tambah menu (+ varian) |
 | `PUT /api/menu/{id}` | Admin | Ubah menu |
 | `DELETE /api/menu/{id}` | Admin | Nonaktifkan menu (soft delete) |
@@ -238,8 +248,18 @@ mengirim header `Authorization`.
 
 ## 7. Yang belum ada (tahap berikutnya)
 
-- **Tahap 3:** sambungkan UI React (prototype) ke API ini, ganti data contoh.
-- **Kelola user & ganti password** lewat API (saat ini user hanya dari seed).
 - **Print thermal & buka laci uang** otomatis (butuh printer/laci fisik).
 - **Pembayaran non-tunai** (QRIS/e-money) — saat ini hanya `tunai`.
 - **Docker / Postgres** — hanya kalau nanti deploy ke server.
+
+### Aturan kelola user
+
+- Tidak ada hapus user permanen: user dinonaktifkan (`is_active=0`)
+  supaya history pembayaran tetap utuh; user nonaktif tidak bisa login
+  dan token lamanya ditolak, karena status/role selalu dibaca ulang
+  dari database di setiap request staf.
+- Admin tidak bisa mengubah role/status akunnya sendiri, dan tidak bisa
+  menonaktifkan atau menurunkan role admin aktif terakhir.
+- Password minimal 6 karakter, username minimal 3 karakter dan unik.
+- Database lama (dibuat sebelum kolom `is_active` ada) ditambah kolomnya
+  otomatis saat server start, lewat `EnsureUsersActiveColumn`.

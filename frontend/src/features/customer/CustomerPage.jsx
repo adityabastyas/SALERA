@@ -290,9 +290,9 @@ export default function CustomerPage() {
             <a className="topbar-nav-item" href="/cashier">
               Kasir
             </a>
-            <span className="topbar-nav-item" title="Menyusul di Tahap 3 berikutnya">
+            <a className="topbar-nav-item" href="/admin">
               Admin
-            </span>
+            </a>
           </nav>
         </div>
       </header>

@@ -492,9 +492,9 @@ export default function CashierPage() {
                 Dapur
               </a>
               <span className="cashier-nav-item cashier-nav-item--active">Kasir</span>
-              <span className="cashier-nav-item" title="Menyusul di Tahap 3 berikutnya">
+              <a className="cashier-nav-item" href="/admin">
                 Admin
-              </span>
+              </a>
             </nav>
           </div>
         </header>
@@ -556,9 +556,9 @@ export default function CashierPage() {
               Dapur
             </a>
             <span className="cashier-nav-item cashier-nav-item--active">Kasir</span>
-            <span className="cashier-nav-item" title="Menyusul di Tahap 3 berikutnya">
+            <a className="cashier-nav-item" href="/admin">
               Admin
-            </span>
+            </a>
           </nav>
           <div className="cashier-user">
             <span className="cashier-muted cashier-small">

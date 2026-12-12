@@ -1,0 +1,1077 @@
+import { useCallback, useEffect, useState } from 'react'
+import {
+  ApiError,
+  changeOwnPassword,
+  clearStaffAuth,
+  createMenu,
+  createTable,
+  createUser,
+  deleteMenu,
+  formatRupiah,
+  getAdminMenu,
+  getCategories,
+  getSettings,
+  getTables,
+  getUsers,
+  loadStaffAuth,
+  loginStaff,
+  resetUserPassword,
+  tableQRUrl,
+  updateMenu,
+  updateSettings,
+  updateUser,
+} from '../../api/client.js'
+import MenuPhoto from '../../components/MenuPhoto.jsx'
+import './AdminPage.css'
+
+// Admin: rute /admin, KHUSUS role admin. Akun kasir yang login hanya
+// melihat pesan khusus admin dan tombol keluar, tanpa isi Admin.
+// Empat tab: Meja (tambah meja + QR), Menu (tambah/ubah/nonaktifkan,
+// varian, stok), Pengaturan (routing + Tax), User (tambah user, ubah
+// role, nonaktifkan, reset password, ganti password sendiri).
+// Tidak ada hapus user permanen: user dinonaktifkan supaya history
+// pembayaran tetap utuh. Pengaman akun sendiri dan admin aktif terakhir
+// ditegakkan backend; frontend menonaktifkan tombol yang sama untuk
+// akun yang sedang login.
+
+function parseAmount(text) {
+  const digits = String(text || '').replace(/[^0-9]/g, '')
+  return digits === '' ? null : Number(digits)
+}
+
+function emptyVariant() {
+  return { name: '', options: [{ name: '', priceDeltaText: '' }] }
+}
+
+function emptyMenuForm(firstCategoryId) {
+  return {
+    id: null,
+    category_id: firstCategoryId || '',
+    name: '',
+    description: '',
+    priceText: '',
+    stockMode: 'untracked',
+    stockText: '',
+    is_active: true,
+    image_url: '',
+    variants: [],
+  }
+}
+
+export default function AdminPage() {
+  const [auth, setAuth] = useState(() => loadStaffAuth())
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [loggingIn, setLoggingIn] = useState(false)
+  const [loginError, setLoginError] = useState('')
+
+  const [tab, setTab] = useState('meja')
+  const [tables, setTables] = useState([])
+  const [categories, setCategories] = useState([])
+  const [menu, setMenu] = useState([])
+  const [settings, setSettings] = useState(null)
+  const [users, setUsers] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [actionError, setActionError] = useState('')
+
+  const [tableNumber, setTableNumber] = useState('')
+  const [tableName, setTableName] = useState('')
+  const [savingTable, setSavingTable] = useState(false)
+
+  const [menuSearch, setMenuSearch] = useState('')
+  const [menuCategory, setMenuCategory] = useState('all')
+  const [menuForm, setMenuForm] = useState(null)
+  const [menuFormError, setMenuFormError] = useState('')
+  const [savingMenu, setSavingMenu] = useState(false)
+
+  const [settingsForm, setSettingsForm] = useState({
+    routing_mode: 'keduanya',
+    tax_enabled: true,
+    taxPercentText: '10',
+    tax_label: 'Tax',
+  })
+  const [savingSettings, setSavingSettings] = useState(false)
+
+  const [newUsername, setNewUsername] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [newRole, setNewRole] = useState('kasir')
+  const [savingUser, setSavingUser] = useState(false)
+  const [roleDrafts, setRoleDrafts] = useState({})
+  const [resetTargetId, setResetTargetId] = useState(null)
+  const [resetPassword, setResetPassword] = useState('')
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newOwnPassword, setNewOwnPassword] = useState('')
+  const [confirmOwnPassword, setConfirmOwnPassword] = useState('')
+  const [savingOwnPassword, setSavingOwnPassword] = useState(false)
+
+  const isAdmin = auth?.user?.role === 'admin'
+
+  const handleAuthError = useCallback((err) => {
+    if (err instanceof ApiError && err.status === 401) {
+      clearStaffAuth()
+      setAuth(null)
+      setLoginError('Sesi habis atau token tidak valid. Login lagi.')
+      return true
+    }
+    return false
+  }, [])
+
+  const loadData = useCallback(async () => {
+    setLoading(true)
+    setLoadError('')
+    try {
+      const [freshTables, freshCategories, freshMenu, freshSettings, freshUsers] =
+        await Promise.all([getTables(), getCategories(), getAdminMenu(), getSettings(), getUsers()])
+      setTables(freshTables)
+      setCategories(freshCategories)
+      setMenu(freshMenu)
+      setSettings(freshSettings)
+      setUsers(freshUsers)
+      setRoleDrafts(Object.fromEntries(freshUsers.map((u) => [u.id, u.role])))
+      setSettingsForm({
+        routing_mode: freshSettings.routing_mode,
+        tax_enabled: freshSettings.tax_enabled,
+        taxPercentText: String(freshSettings.tax_percent),
+        tax_label: freshSettings.tax_label,
+      })
+    } catch (err) {
+      if (!handleAuthError(err)) {
+        setLoadError(err.message)
+      }
+    } finally {
+      setLoading(false)
+    }
+  }, [handleAuthError])
+
+  useEffect(() => {
+    if (auth && isAdmin) loadData()
+  }, [auth, isAdmin, loadData])
+
+  async function handleLogin(event) {
+    event.preventDefault()
+    setLoggingIn(true)
+    setLoginError('')
+    try {
+      const freshAuth = await loginStaff({ username, password })
+      setAuth(freshAuth)
+      setPassword('')
+    } catch (err) {
+      setLoginError(err.message)
+    } finally {
+      setLoggingIn(false)
+    }
+  }
+
+  function handleLogout() {
+    clearStaffAuth()
+    setAuth(null)
+    setUsername('')
+    setPassword('')
+  }
+
+  function showError(err) {
+    if (!handleAuthError(err)) setActionError(err.message)
+  }
+
+  async function handleAddTable(event) {
+    event.preventDefault()
+    const number = Number(tableNumber)
+    if (!Number.isInteger(number) || number <= 0) {
+      setActionError('Nomor meja harus angka lebih dari 0.')
+      return
+    }
+    setSavingTable(true)
+    setActionError('')
+    setNotice('')
+    try {
+      await createTable({ number, name: tableName.trim() })
+      const freshTables = await getTables()
+      setTables(freshTables)
+      setTableNumber('')
+      setTableName('')
+      setNotice(`Meja ${number} ditambahkan. QR-nya ada di daftar di bawah.`)
+    } catch (err) {
+      showError(err)
+    } finally {
+      setSavingTable(false)
+    }
+  }
+
+  async function handleCopyLink(table) {
+    try {
+      await navigator.clipboard.writeText(table.qr_code)
+      setNotice(`Link pelanggan ${table.name} disalin.`)
+    } catch {
+      setActionError('Link tidak bisa disalin otomatis. Salin manual dari teks link di bawah QR.')
+    }
+  }
+
+  async function handleDownloadQR(table) {
+    try {
+      const response = await fetch(tableQRUrl(table.id))
+      if (!response.ok) throw new Error('QR tidak bisa diambil dari backend.')
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `qr-meja-${table.number}.png`
+      link.click()
+      URL.revokeObjectURL(url)
+      setNotice(`QR ${table.name} diunduh.`)
+    } catch (err) {
+      setActionError(err.message)
+    }
+  }
+
+  function startAddMenu() {
+    setMenuForm(emptyMenuForm(categories[0]?.id))
+    setMenuFormError('')
+  }
+
+  function startEditMenu(item) {
+    setMenuForm({
+      id: item.id,
+      category_id: item.category_id,
+      name: item.name,
+      description: item.description || '',
+      priceText: String(item.price),
+      stockMode: item.stock === -1 ? 'untracked' : 'tracked',
+      stockText: item.stock === -1 ? '' : String(item.stock),
+      is_active: item.is_active,
+      image_url: item.image_url || '',
+      variants: (item.variants || []).map((v) => ({
+        name: v.name,
+        options: (v.options || []).map((o) => ({ name: o.name, priceDeltaText: String(o.price_delta) })),
+      })),
+    })
+    setMenuFormError('')
+  }
+
+  function updateVariant(index, field, value) {
+    setMenuForm((form) => ({
+      ...form,
+      variants: form.variants.map((v, i) => (i === index ? { ...v, [field]: value } : v)),
+    }))
+  }
+
+  function updateVariantOption(variantIndex, optionIndex, field, value) {
+    setMenuForm((form) => ({
+      ...form,
+      variants: form.variants.map((v, i) =>
+        i === variantIndex
+          ? {
+              ...v,
+              options: v.options.map((o, j) => (j === optionIndex ? { ...o, [field]: value } : o)),
+            }
+          : v,
+      ),
+    }))
+  }
+
+  async function handleSaveMenu(event) {
+    event.preventDefault()
+    const price = parseAmount(menuForm.priceText)
+    if (!menuForm.name.trim()) {
+      setMenuFormError('Nama menu wajib diisi.')
+      return
+    }
+    if (!menuForm.category_id) {
+      setMenuFormError('Pilih kategori.')
+      return
+    }
+    if (price === null || price < 0) {
+      setMenuFormError('Harga harus angka 0 atau lebih.')
+      return
+    }
+    const stock = menuForm.stockMode === 'untracked' ? -1 : parseAmount(menuForm.stockText)
+    if (menuForm.stockMode === 'tracked' && (stock === null || stock < 0)) {
+      setMenuFormError('Stok harus angka 0 atau lebih, atau pilih tidak dilacak.')
+      return
+    }
+    const variants = []
+    for (const variant of menuForm.variants) {
+      if (!variant.name.trim()) {
+        setMenuFormError('Nama setiap grup varian wajib diisi.')
+        return
+      }
+      const options = []
+      for (const option of variant.options) {
+        if (!option.name.trim()) {
+          setMenuFormError('Nama setiap opsi varian wajib diisi.')
+          return
+        }
+        const delta = parseAmount(option.priceDeltaText)
+        options.push({ name: option.name.trim(), price_delta: delta === null ? 0 : delta })
+      }
+      if (options.length === 0) {
+        setMenuFormError('Setiap grup varian harus punya minimal satu opsi.')
+        return
+      }
+      variants.push({ name: variant.name.trim(), options })
+    }
+    const payload = {
+      category_id: Number(menuForm.category_id),
+      name: menuForm.name.trim(),
+      description: menuForm.description.trim(),
+      price,
+      image_url: menuForm.image_url.trim(),
+      stock,
+      is_active: menuForm.is_active,
+      variants,
+    }
+    setSavingMenu(true)
+    setMenuFormError('')
+    setActionError('')
+    try {
+      if (menuForm.id) {
+        await updateMenu(menuForm.id, payload)
+        setNotice(`Menu ${payload.name} diubah.`)
+      } else {
+        await createMenu(payload)
+        setNotice(`Menu ${payload.name} ditambahkan.`)
+      }
+      setMenu(await getAdminMenu())
+      setMenuForm(null)
+    } catch (err) {
+      if (err instanceof ApiError) setMenuFormError(err.message)
+      else setMenuFormError(String(err))
+    } finally {
+      setSavingMenu(false)
+    }
+  }
+
+  async function handleDeleteMenu(item) {
+    if (!window.confirm(`Nonaktifkan menu ${item.name}? Menu tidak muncul di pelanggan, tapi data pesanan lama tetap utuh.`)) return
+    setActionError('')
+    try {
+      await deleteMenu(item.id)
+      setMenu(await getAdminMenu())
+      setNotice(`Menu ${item.name} dinonaktifkan.`)
+    } catch (err) {
+      showError(err)
+    }
+  }
+
+  async function handleToggleMenuActive(item) {
+    setActionError('')
+    try {
+      await updateMenu(item.id, { is_active: !item.is_active })
+      setMenu(await getAdminMenu())
+      setNotice(`Menu ${item.name} ${item.is_active ? 'dinonaktifkan' : 'diaktifkan lagi'}.`)
+    } catch (err) {
+      showError(err)
+    }
+  }
+
+  async function handleSaveSettings(event) {
+    event.preventDefault()
+    const percent = Number(settingsForm.taxPercentText)
+    if (!Number.isInteger(percent) || percent < 0 || percent > 100) {
+      setActionError('Tax harus angka 0 sampai 100.')
+      return
+    }
+    if (!settingsForm.tax_label.trim()) {
+      setActionError('Label Tax tidak boleh kosong.')
+      return
+    }
+    setSavingSettings(true)
+    setActionError('')
+    setNotice('')
+    try {
+      const saved = await updateSettings({
+        routing_mode: settingsForm.routing_mode,
+        tax_enabled: settingsForm.tax_enabled,
+        tax_percent: percent,
+        tax_label: settingsForm.tax_label.trim(),
+      })
+      setSettings(saved)
+      setNotice('Pengaturan disimpan dan langsung berlaku untuk pesanan baru.')
+    } catch (err) {
+      showError(err)
+    } finally {
+      setSavingSettings(false)
+    }
+  }
+
+  async function handleAddUser(event) {
+    event.preventDefault()
+    if (newUsername.trim().length < 3) {
+      setActionError('Username minimal 3 karakter.')
+      return
+    }
+    if (newPassword.length < 6) {
+      setActionError('Password minimal 6 karakter.')
+      return
+    }
+    setSavingUser(true)
+    setActionError('')
+    setNotice('')
+    try {
+      await createUser({ username: newUsername.trim(), password: newPassword, role: newRole })
+      const freshUsers = await getUsers()
+      setUsers(freshUsers)
+      setRoleDrafts(Object.fromEntries(freshUsers.map((u) => [u.id, u.role])))
+      setNewUsername('')
+      setNewPassword('')
+      setNotice(`User ${newUsername.trim()} (${newRole}) ditambahkan.`)
+    } catch (err) {
+      showError(err)
+    } finally {
+      setSavingUser(false)
+    }
+  }
+
+  async function handleSaveRole(user) {
+    const role = roleDrafts[user.id]
+    if (!role || role === user.role) return
+    setActionError('')
+    try {
+      await updateUser(user.id, { role })
+      const freshUsers = await getUsers()
+      setUsers(freshUsers)
+      setNotice(`Role ${user.username} diubah menjadi ${role}.`)
+    } catch (err) {
+      showError(err)
+    }
+  }
+
+  async function handleToggleUserActive(user) {
+    const next = !user.is_active
+    if (!next && !window.confirm(`Nonaktifkan user ${user.username}? User ini tidak bisa login lagi, tapi history-nya tetap ada.`)) return
+    setActionError('')
+    try {
+      await updateUser(user.id, { is_active: next })
+      const freshUsers = await getUsers()
+      setUsers(freshUsers)
+      setNotice(`User ${user.username} ${next ? 'diaktifkan lagi' : 'dinonaktifkan'}.`)
+    } catch (err) {
+      showError(err)
+    }
+  }
+
+  async function handleResetPassword(user) {
+    if (resetPassword.length < 6) {
+      setActionError('Password baru minimal 6 karakter.')
+      return
+    }
+    setActionError('')
+    try {
+      await resetUserPassword(user.id, resetPassword)
+      setResetTargetId(null)
+      setResetPassword('')
+      setNotice(`Password ${user.username} sudah direset. Beri tahu password barunya secara langsung, jangan lewat chat umum.`)
+    } catch (err) {
+      showError(err)
+    }
+  }
+
+  async function handleChangeOwnPassword(event) {
+    event.preventDefault()
+    if (newOwnPassword.length < 6) {
+      setActionError('Password baru minimal 6 karakter.')
+      return
+    }
+    if (newOwnPassword !== confirmOwnPassword) {
+      setActionError('Konfirmasi password baru tidak sama.')
+      return
+    }
+    setSavingOwnPassword(true)
+    setActionError('')
+    setNotice('')
+    try {
+      await changeOwnPassword({ currentPassword, newPassword: newOwnPassword })
+      setCurrentPassword('')
+      setNewOwnPassword('')
+      setConfirmOwnPassword('')
+      setNotice('Password kamu sudah diganti. Login berikutnya memakai password baru.')
+    } catch (err) {
+      showError(err)
+    } finally {
+      setSavingOwnPassword(false)
+    }
+  }
+
+  const visibleMenu = menu.filter((item) => {
+    const matchesSearch =
+      !menuSearch.trim() ||
+      item.name.toLowerCase().includes(menuSearch.trim().toLowerCase()) ||
+      (item.description || '').toLowerCase().includes(menuSearch.trim().toLowerCase())
+    const matchesCategory = menuCategory === 'all' || String(item.category_id) === menuCategory
+    return matchesSearch && matchesCategory
+  })
+
+  const nav = (
+    <nav className="admin-nav" aria-label="Tampilan">
+      <a className="admin-nav-item" href="/order">
+        Pelanggan
+      </a>
+      <a className="admin-nav-item" href="/kitchen">
+        Dapur
+      </a>
+      <a className="admin-nav-item" href="/cashier">
+        Kasir
+      </a>
+      <span className="admin-nav-item admin-nav-item--active">Admin</span>
+    </nav>
+  )
+
+  if (!auth) {
+    return (
+      <div className="admin-page">
+        <header className="admin-topbar">
+          <div className="admin-topbar-inner">
+            <span className="admin-brand">Salera</span>
+            {nav}
+          </div>
+        </header>
+        <main className="admin-main admin-main--narrow">
+          <section className="admin-login-card">
+            <h1>Login Admin</h1>
+            <p className="admin-muted">
+              Halaman Admin hanya untuk role admin. Akun kasir tidak bisa masuk.
+              Sesi berlaku 12 jam.
+            </p>
+            <form onSubmit={handleLogin}>
+              <label className="admin-field">
+                <span>Username</span>
+                <input type="text" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required />
+              </label>
+              <label className="admin-field">
+                <span>Password</span>
+                <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+              </label>
+              {loginError && (
+                <p className="admin-alert admin-alert--error" role="alert">
+                  {loginError}
+                </p>
+              )}
+              <button type="submit" className="admin-login-button" disabled={loggingIn}>
+                {loggingIn ? 'Masuk…' : 'Masuk'}
+              </button>
+            </form>
+          </section>
+        </main>
+      </div>
+    )
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="admin-page">
+        <header className="admin-topbar">
+          <div className="admin-topbar-inner">
+            <span className="admin-brand">Salera</span>
+            {nav}
+            <div className="admin-user">
+              <span className="admin-muted admin-small">
+                {auth.user.username} ({auth.user.role})
+              </span>
+              <button type="button" className="admin-logout-button" onClick={handleLogout}>
+                Keluar
+              </button>
+            </div>
+          </div>
+        </header>
+        <main className="admin-main admin-main--narrow">
+          <section className="admin-card">
+            <h1>Khusus Admin</h1>
+            <p className="admin-muted">
+              Kamu login sebagai {auth.user.username} ({auth.user.role}). Halaman Admin hanya
+              untuk akun admin. Keluar lalu login dengan akun admin untuk mengelolanya.
+            </p>
+            <button type="button" className="admin-login-button" onClick={handleLogout}>
+              Keluar dan login sebagai admin
+            </button>
+          </section>
+        </main>
+      </div>
+    )
+  }
+
+  return (
+    <div className="admin-page">
+      <header className="admin-topbar">
+        <div className="admin-topbar-inner">
+          <span className="admin-brand">Salera</span>
+          {nav}
+          <div className="admin-user">
+            <span className="admin-muted admin-small">
+              {auth.user.username} ({auth.user.role})
+            </span>
+            <button type="button" className="admin-logout-button" onClick={handleLogout}>
+              Keluar
+            </button>
+          </div>
+        </div>
+      </header>
+      <main className="admin-main">
+        <div className="admin-head">
+          <h1>Admin Salera</h1>
+          <p className="admin-muted">Kelola meja, menu, pengaturan, dan user dari satu halaman.</p>
+        </div>
+
+        <div className="admin-tabs" role="tablist" aria-label="Bagian Admin">
+          <button type="button" className={`admin-tab${tab === 'meja' ? ' admin-tab--active' : ''}`} onClick={() => setTab('meja')}>
+            Meja
+          </button>
+          <button type="button" className={`admin-tab${tab === 'menu' ? ' admin-tab--active' : ''}`} onClick={() => setTab('menu')}>
+            Menu
+          </button>
+          <button type="button" className={`admin-tab${tab === 'pengaturan' ? ' admin-tab--active' : ''}`} onClick={() => setTab('pengaturan')}>
+            Pengaturan
+          </button>
+          <button type="button" className={`admin-tab${tab === 'user' ? ' admin-tab--active' : ''}`} onClick={() => setTab('user')}>
+            User
+          </button>
+        </div>
+
+        {notice && (
+          <p className="admin-alert admin-alert--success" role="status">
+            {notice}
+          </p>
+        )}
+        {actionError && (
+          <p className="admin-alert admin-alert--error" role="alert">
+            {actionError}
+          </p>
+        )}
+        {loadError && (
+          <p className="admin-alert admin-alert--error" role="alert">
+            {loadError}{' '}
+            <button type="button" onClick={loadData}>
+              Muat ulang
+            </button>
+          </p>
+        )}
+        {loading && <p className="admin-muted">Memuat data Admin…</p>}
+
+        {tab === 'meja' && (
+          <div className="admin-grid">
+            <section className="admin-card">
+              <h2>Tambah Meja</h2>
+              <p className="admin-muted admin-small">
+                Nomor meja harus unik. Nama boleh dikosongkan, backend memberi nama default
+                &quot;Meja N&quot;. Meja yang sudah ada tidak bisa diubah atau dihapus dari
+                Admin ini.
+              </p>
+              <form onSubmit={handleAddTable}>
+                <label className="admin-field">
+                  <span>Nomor meja</span>
+                  <input type="number" min="1" inputMode="numeric" value={tableNumber} onChange={(e) => setTableNumber(e.target.value)} required />
+                </label>
+                <label className="admin-field">
+                  <span>Nama meja (opsional)</span>
+                  <input type="text" value={tableName} onChange={(e) => setTableName(e.target.value)} placeholder="Meja 9" />
+                </label>
+                <button type="submit" className="admin-login-button" disabled={savingTable}>
+                  {savingTable ? 'Menyimpan…' : 'Tambah Meja'}
+                </button>
+              </form>
+            </section>
+            <section className="admin-card">
+              <h2>Daftar Meja ({tables.length})</h2>
+              {tables.length === 0 ? (
+                <p className="admin-muted">Belum ada meja.</p>
+              ) : (
+                <ul className="admin-table-list">
+                  {tables.map((table) => (
+                    <li key={table.id} className="admin-table-row">
+                      <img className="admin-qr" src={tableQRUrl(table.id)} alt={`QR ${table.name}`} width="120" height="120" loading="lazy" />
+                      <div>
+                        <strong>
+                          {table.name} · {table.status === 'terisi' ? 'Terisi' : 'Kosong'}
+                        </strong>
+                        <p className="admin-muted admin-small">{table.qr_code}</p>
+                        <div className="admin-row-actions">
+                          <button type="button" onClick={() => handleCopyLink(table)}>
+                            Salin link
+                          </button>
+                          <button type="button" onClick={() => handleDownloadQR(table)}>
+                            Unduh QR
+                          </button>
+                          <a href={table.qr_code} target="_blank" rel="noreferrer">
+                            Buka halaman pelanggan
+                          </a>
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        )}
+
+        {tab === 'menu' && (
+          <div className="admin-grid">
+            <section className="admin-card">
+              <h2>{menuForm?.id ? 'Ubah Menu' : 'Tambah Menu'}</h2>
+              {!menuForm ? (
+                <>
+                  <p className="admin-muted">
+                    Menu yang dinonaktifkan tetap terlihat di sini supaya bisa diaktifkan lagi.
+                    Hapus menu di Admin berarti menonaktifkan, bukan menghapus data pesanan lama.
+                  </p>
+                  <button type="button" className="admin-login-button" onClick={startAddMenu}>
+                    + Tambah Menu Baru
+                  </button>
+                </>
+              ) : (
+                <form onSubmit={handleSaveMenu}>
+                  <label className="admin-field">
+                    <span>Nama menu</span>
+                    <input type="text" value={menuForm.name} onChange={(e) => setMenuForm({ ...menuForm, name: e.target.value })} required />
+                  </label>
+                  <label className="admin-field">
+                    <span>Kategori</span>
+                    <select value={menuForm.category_id} onChange={(e) => setMenuForm({ ...menuForm, category_id: e.target.value })} required>
+                      <option value="">Pilih kategori</option>
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="admin-muted admin-small">Kategori baru belum bisa dibuat dari Admin ini; pakai 4 kategori yang ada.</p>
+                  <label className="admin-field">
+                    <span>Deskripsi</span>
+                    <input type="text" value={menuForm.description} onChange={(e) => setMenuForm({ ...menuForm, description: e.target.value })} />
+                  </label>
+                  <label className="admin-field">
+                    <span>Harga (Rp)</span>
+                    <input type="text" inputMode="numeric" value={menuForm.priceText} onChange={(e) => setMenuForm({ ...menuForm, priceText: e.target.value })} placeholder="22000" required />
+                  </label>
+                  <label className="admin-field">
+                    <span>Foto (teks URL atau nama file, opsional)</span>
+                    <input type="text" value={menuForm.image_url} onChange={(e) => setMenuForm({ ...menuForm, image_url: e.target.value })} placeholder="/menu-photos/namafile.jpg" />
+                  </label>
+                  <p className="admin-muted admin-small">
+                    Foto baru harus dicopy manual ke folder <code>frontend/public/menu-photos/</code>.
+                    Kalau dikosongkan, pelanggan memakai foto bawaan berdasarkan menu.
+                  </p>
+                  <fieldset className="admin-variant-group">
+                    <legend>Stok</legend>
+                    <label className="admin-check">
+                      <input type="radio" name="stock-mode" checked={menuForm.stockMode === 'untracked'} onChange={() => setMenuForm({ ...menuForm, stockMode: 'untracked' })} />
+                      Tidak dilacak (selalu tersedia)
+                    </label>
+                    <label className="admin-check">
+                      <input type="radio" name="stock-mode" checked={menuForm.stockMode === 'tracked'} onChange={() => setMenuForm({ ...menuForm, stockMode: 'tracked' })} />
+                      Dilacak jumlahnya
+                    </label>
+                    {menuForm.stockMode === 'tracked' && (
+                      <input type="number" min="0" inputMode="numeric" value={menuForm.stockText} onChange={(e) => setMenuForm({ ...menuForm, stockText: e.target.value })} placeholder="Sisa porsi" />
+                    )}
+                  </fieldset>
+                  <label className="admin-check">
+                    <input type="checkbox" checked={menuForm.is_active} onChange={(e) => setMenuForm({ ...menuForm, is_active: e.target.checked })} />
+                    Menu aktif (muncul di pelanggan)
+                  </label>
+                  <fieldset className="admin-variant-group">
+                    <legend>Varian</legend>
+                    {menuForm.variants.length === 0 && <p className="admin-muted admin-small">Belum ada varian. Menu tanpa varian langsung bisa dipesan.</p>}
+                    {menuForm.variants.map((variant, vi) => (
+                      <div key={vi} className="admin-variant-block">
+                        <label className="admin-field">
+                          <span>Nama grup varian</span>
+                          <input type="text" value={variant.name} onChange={(e) => updateVariant(vi, 'name', e.target.value)} placeholder="Level Pedas" />
+                        </label>
+                        {variant.options.map((option, oi) => (
+                          <div key={oi} className="admin-variant-option">
+                            <input type="text" value={option.name} onChange={(e) => updateVariantOption(vi, oi, 'name', e.target.value)} placeholder="Nama opsi" aria-label="Nama opsi" />
+                            <input type="text" inputMode="numeric" value={option.priceDeltaText} onChange={(e) => updateVariantOption(vi, oi, 'priceDeltaText', e.target.value)} placeholder="+Rp" aria-label="Tambahan harga" />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMenuForm((form) => ({
+                                  ...form,
+                                  variants: form.variants.map((v, i) =>
+                                    i === vi ? { ...v, options: v.options.filter((_, j) => j !== oi) } : v,
+                                  ),
+                                }))
+                              }
+                            >
+                              Hapus opsi
+                            </button>
+                          </div>
+                        ))}
+                        <div className="admin-row-actions">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMenuForm((form) => ({
+                                ...form,
+                                variants: form.variants.map((v, i) =>
+                                  i === vi ? { ...v, options: [...v.options, { name: '', priceDeltaText: '' }] } : v,
+                                ),
+                              }))
+                            }
+                          >
+                            + Opsi
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setMenuForm((form) => ({ ...form, variants: form.variants.filter((_, i) => i !== vi) }))}
+                          >
+                            Hapus grup varian
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                    <button type="button" onClick={() => setMenuForm((form) => ({ ...form, variants: [...form.variants, emptyVariant()] }))}>
+                      + Grup Varian
+                    </button>
+                  </fieldset>
+                  {menuFormError && (
+                    <p className="admin-alert admin-alert--error" role="alert">
+                      {menuFormError}
+                    </p>
+                  )}
+                  <div className="admin-row-actions">
+                    <button type="submit" className="admin-button admin-button--primary" disabled={savingMenu}>
+                      {savingMenu ? 'Menyimpan…' : menuForm.id ? 'Simpan Perubahan' : 'Tambah Menu'}
+                    </button>
+                    <button type="button" onClick={() => setMenuForm(null)}>
+                      Batal
+                    </button>
+                  </div>
+                </form>
+              )}
+            </section>
+            <section className="admin-card">
+              <h2>Daftar Menu ({visibleMenu.length})</h2>
+              <label className="admin-field">
+                <span>Cari menu</span>
+                <input type="search" value={menuSearch} onChange={(e) => setMenuSearch(e.target.value)} placeholder="Nama atau deskripsi" />
+              </label>
+              <label className="admin-field">
+                <span>Kategori</span>
+                <select value={menuCategory} onChange={(e) => setMenuCategory(e.target.value)}>
+                  <option value="all">Semua kategori</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={String(c.id)}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {visibleMenu.length === 0 ? (
+                <p className="admin-muted">Tidak ada menu yang cocok.</p>
+              ) : (
+                <ul className="admin-menu-list">
+                  {visibleMenu.map((item) => (
+                    <li key={item.id} className="admin-menu-row">
+                      <MenuPhoto menu={item} />
+                      <div className="admin-menu-main">
+                        <strong>
+                          {item.name} {!item.is_active && <span className="admin-chip">Nonaktif</span>}
+                        </strong>
+                        <p className="admin-muted admin-small">
+                          {item.category} · {formatRupiah(item.price)} ·{' '}
+                          {item.stock === -1 ? 'Stok tidak dilacak' : item.stock === 0 ? 'Habis' : `Sisa ${item.stock}`}
+                          {item.variants?.length ? ` · ${item.variants.length} grup varian` : ''}
+                        </p>
+                        <div className="admin-row-actions">
+                          <button type="button" onClick={() => startEditMenu(item)}>
+                            Ubah
+                          </button>
+                          <button type="button" onClick={() => handleToggleMenuActive(item)}>
+                            {item.is_active ? 'Nonaktifkan' : 'Aktifkan lagi'}
+                          </button>
+                          {item.is_active && (
+                            <button type="button" className="admin-button--danger" onClick={() => handleDeleteMenu(item)}>
+                              Hapus (nonaktifkan)
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        )}
+
+        {tab === 'pengaturan' && (
+          <section className="admin-card">
+            <h2>Pengaturan</h2>
+            <p className="admin-muted">
+              Perubahan langsung berlaku untuk pesanan baru. Mengubah mode routing mengubah
+              layar mana yang menerima pesanan baru: dapur, kasir, atau keduanya.
+            </p>
+            {settings && (
+              <p className="admin-muted admin-small">
+                Saat ini: {settings.routing_mode === 'dapur' ? 'Dapur saja' : settings.routing_mode === 'kasir' ? 'Kasir saja' : 'Dapur dan kasir'} ·{' '}
+                {settings.tax_label} {settings.tax_enabled ? `${settings.tax_percent}% (aktif)` : '(nonaktif)'}
+              </p>
+            )}
+            <form onSubmit={handleSaveSettings}>
+              <fieldset className="admin-variant-group">
+                <legend>Pesanan baru diteruskan ke</legend>
+                {[
+                  ['dapur', 'Dapur saja'],
+                  ['kasir', 'Kasir saja'],
+                  ['keduanya', 'Dapur dan kasir'],
+                ].map(([value, label]) => (
+                  <label key={value} className="admin-check">
+                    <input
+                      type="radio"
+                      name="routing-mode"
+                      checked={settingsForm.routing_mode === value}
+                      onChange={() => setSettingsForm({ ...settingsForm, routing_mode: value })}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+              <label className="admin-check">
+                <input type="checkbox" checked={settingsForm.tax_enabled} onChange={(e) => setSettingsForm({ ...settingsForm, tax_enabled: e.target.checked })} />
+                Tax aktif (ditambahkan di atas harga menu)
+              </label>
+              <label className="admin-field">
+                <span>Persentase Tax (0–100)</span>
+                <input type="number" min="0" max="100" inputMode="numeric" value={settingsForm.taxPercentText} onChange={(e) => setSettingsForm({ ...settingsForm, taxPercentText: e.target.value })} />
+              </label>
+              <label className="admin-field">
+                <span>Label Tax</span>
+                <input type="text" value={settingsForm.tax_label} onChange={(e) => setSettingsForm({ ...settingsForm, tax_label: e.target.value })} />
+              </label>
+              <button type="submit" className="admin-login-button" disabled={savingSettings}>
+                {savingSettings ? 'Menyimpan…' : 'Simpan Pengaturan'}
+              </button>
+            </form>
+          </section>
+        )}
+
+        {tab === 'user' && (
+          <div className="admin-grid">
+            <section className="admin-card">
+              <h2>Tambah User</h2>
+              <form onSubmit={handleAddUser}>
+                <label className="admin-field">
+                  <span>Username (minimal 3 karakter, unik)</span>
+                  <input type="text" value={newUsername} onChange={(e) => setNewUsername(e.target.value)} required />
+                </label>
+                <label className="admin-field">
+                  <span>Password (minimal 6 karakter)</span>
+                  <input type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+                </label>
+                <label className="admin-field">
+                  <span>Role</span>
+                  <select value={newRole} onChange={(e) => setNewRole(e.target.value)}>
+                    <option value="kasir">Kasir</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </label>
+                <button type="submit" className="admin-login-button" disabled={savingUser}>
+                  {savingUser ? 'Menyimpan…' : 'Tambah User'}
+                </button>
+              </form>
+              <h2>Ganti Password Saya</h2>
+              <p className="admin-muted admin-small">Password lama harus benar. Setelah diganti, login berikutnya memakai password baru.</p>
+              <form onSubmit={handleChangeOwnPassword}>
+                <label className="admin-field">
+                  <span>Password lama</span>
+                  <input type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
+                </label>
+                <label className="admin-field">
+                  <span>Password baru (minimal 6 karakter)</span>
+                  <input type="password" autoComplete="new-password" value={newOwnPassword} onChange={(e) => setNewOwnPassword(e.target.value)} required />
+                </label>
+                <label className="admin-field">
+                  <span>Konfirmasi password baru</span>
+                  <input type="password" autoComplete="new-password" value={confirmOwnPassword} onChange={(e) => setConfirmOwnPassword(e.target.value)} required />
+                </label>
+                <button type="submit" className="admin-login-button" disabled={savingOwnPassword}>
+                  {savingOwnPassword ? 'Menyimpan…' : 'Ganti Password Saya'}
+                </button>
+              </form>
+            </section>
+            <section className="admin-card">
+              <h2>Daftar User ({users.length})</h2>
+              <p className="admin-muted admin-small">
+                Tidak ada hapus permanen. User dinonaktifkan supaya history tetap utuh dan bisa
+                diaktifkan lagi. Akun sendiri tidak bisa diubah role/status-nya di sini.
+              </p>
+              {users.length === 0 ? (
+                <p className="admin-muted">Belum ada user.</p>
+              ) : (
+                <ul className="admin-user-list">
+                  {users.map((user) => {
+                    const isSelf = auth.user.id === user.id
+                    return (
+                      <li key={user.id} className="admin-user-row">
+                        <div>
+                          <strong>
+                            {user.username} {isSelf && <span className="admin-chip">Ini kamu</span>}
+                          </strong>
+                          <p className="admin-muted admin-small">
+                            {user.role} · {user.is_active ? 'Aktif' : 'Nonaktif'} · dibuat {new Date(user.created_at).toLocaleString('id-ID')}
+                          </p>
+                        </div>
+                        <label className="admin-field">
+                          <span>Role</span>
+                          <select value={roleDrafts[user.id] || user.role} disabled={isSelf} onChange={(e) => setRoleDrafts({ ...roleDrafts, [user.id]: e.target.value })}>
+                            <option value="kasir">Kasir</option>
+                            <option value="admin">Admin</option>
+                          </select>
+                        </label>
+                        <div className="admin-row-actions">
+                          <button type="button" disabled={isSelf || (roleDrafts[user.id] || user.role) === user.role} onClick={() => handleSaveRole(user)}>
+                            Simpan role
+                          </button>
+                          <button type="button" disabled={isSelf} onClick={() => handleToggleUserActive(user)}>
+                            {user.is_active ? 'Nonaktifkan' : 'Aktifkan lagi'}
+                          </button>
+                          {!isSelf &&
+                            (resetTargetId === user.id ? (
+                              <span className="admin-inline-form">
+                                <input
+                                  type="password"
+                                  autoComplete="new-password"
+                                  value={resetPassword}
+                                  onChange={(e) => setResetPassword(e.target.value)}
+                                  placeholder="Password baru (min. 6)"
+                                  aria-label="Password baru"
+                                />
+                                <button type="button" onClick={() => handleResetPassword(user)}>
+                                  Simpan password
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setResetTargetId(null)
+                                    setResetPassword('')
+                                  }}
+                                >
+                                  Batal
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResetTargetId(user.id)
+                                  setResetPassword('')
+                                }}
+                              >
+                                Reset password
+                              </button>
+                            ))}
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </section>
+          </div>
+        )}
+      </main>
+    </div>
+  )
+}

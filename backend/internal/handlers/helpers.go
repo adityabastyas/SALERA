@@ -68,26 +68,34 @@ func (s *Server) RequireAuth(roles []string, next http.HandlerFunc) http.Handler
 			writeError(w, http.StatusUnauthorized, "login dulu: token tidak ada atau tidak valid")
 			return
 		}
+		// Pastikan user masih ada dan aktif di database, dan pakai
+		// role/username dari database, bukan dari token. Dengan begitu
+		// penonaktifan atau perubahan role oleh admin langsung berlaku,
+		// tanpa menunggu token 12 jam habis.
+		var dbUsername, dbRole string
+		var isActive int
+		err = s.DB.QueryRow("SELECT username, role, is_active FROM users WHERE id = ?", claims.UserID).Scan(&dbUsername, &dbRole, &isActive)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "user tidak ditemukan, login ulang")
+			return
+		}
+		if isActive == 0 {
+			writeError(w, http.StatusUnauthorized, "akun sudah dinonaktifkan, login ulang")
+			return
+		}
 		if len(roles) > 0 {
 			ok := false
 			for _, role := range roles {
-				if claims.Role == role {
+				if dbRole == role {
 					ok = true
 				}
 			}
 			if !ok {
-				writeError(w, http.StatusForbidden, "role "+claims.Role+" tidak boleh mengakses ini")
+				writeError(w, http.StatusForbidden, "role "+dbRole+" tidak boleh mengakses ini")
 				return
 			}
 		}
-		// Pastikan user masih ada di database (misalnya belum dihapus admin).
-		var exists int
-		err = s.DB.QueryRow("SELECT COUNT(*) FROM users WHERE id = ?", claims.UserID).Scan(&exists)
-		if err != nil || exists == 0 {
-			writeError(w, http.StatusUnauthorized, "user tidak ditemukan, login ulang")
-			return
-		}
-		ctx := context.WithValue(r.Context(), userKey{}, AuthUser{ID: claims.UserID, Username: claims.Username, Role: claims.Role})
+		ctx := context.WithValue(r.Context(), userKey{}, AuthUser{ID: claims.UserID, Username: dbUsername, Role: dbRole})
 		next(w, r.WithContext(ctx))
 	}
 }

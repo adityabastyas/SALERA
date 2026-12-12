@@ -223,9 +223,9 @@ export default function KitchenPage() {
               <a className="kitchen-nav-item" href="/cashier">
                 Kasir
               </a>
-              <span className="kitchen-nav-item" title="Menyusul di Tahap 3 berikutnya">
+              <a className="kitchen-nav-item" href="/admin">
                 Admin
-              </span>
+              </a>
             </nav>
           </div>
         </header>
@@ -286,9 +286,9 @@ export default function KitchenPage() {
             <a className="kitchen-nav-item" href="/cashier">
               Kasir
             </a>
-            <span className="kitchen-nav-item" title="Menyusul di Tahap 3 berikutnya">
+            <a className="kitchen-nav-item" href="/admin">
               Admin
-            </span>
+            </a>
           </nav>
           <div className="kitchen-user">
             <span className="muted small">

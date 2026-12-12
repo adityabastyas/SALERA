@@ -52,6 +52,55 @@ func Migrate(conn *sql.DB, schema string) error {
 	return nil
 }
 
+// EnsureUsersActiveColumn menjalankan migrasi 002 (kolom is_active di
+// tabel users) hanya kalau kolom itu belum ada. Database lama yang dibuat
+// sebelum kolom ini ada tidak diubah oleh CREATE TABLE IF NOT EXISTS di
+// migrasi 001, jadi kolomnya harus ditambah dengan ALTER TABLE sekali.
+// PRAGMA table_info dipakai untuk mengecek, supaya fungsi ini aman
+// dijalankan setiap kali server start.
+func EnsureUsersActiveColumn(conn *sql.DB, alterSQL string) error {
+	rows, err := conn.Query("PRAGMA table_info(users)")
+	if err != nil {
+		return err
+	}
+	hasColumn := false
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notNull int
+		var dflt any
+		var pk int
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "is_active" {
+			hasColumn = true
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if hasColumn {
+		return nil
+	}
+	// Hapus baris komentar (--) dari file migrasi, seperti di Migrate.
+	var lines []string
+	for _, line := range strings.Split(alterSQL, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "--") {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	stmt := strings.TrimSpace(strings.TrimSuffix(strings.Join(lines, "\n"), ";"))
+	if stmt == "" {
+		return nil
+	}
+	_, err = conn.Exec(stmt)
+	return err
+}
+
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s

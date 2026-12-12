@@ -22,9 +22,15 @@
   diubah untuk tagihan itu saja. Pesanan manual hanya untuk role
   kasir; admin yang login hanya bisa membuka tagihan, membayar, dan
   melihat history.
-- **Admin (belum ada):** folder `src/features/admin/` masih kerangka
-  `.gitkeep`. Dibuat di langkah Tahap 3 terakhir, satu fitur satu
-  branch.
+- **Admin (selesai, Tahap 3 langkah 4):** React + Vite di
+  `src/features/admin/`, terhubung ke API backend di port 8080 lewat
+  rute `/admin`. Khusus role admin (akun kasir hanya melihat pesan
+  khusus admin). Empat tab: Meja (tambah meja, QR, salin link, unduh
+  QR), Menu (tambah/ubah/nonaktifkan, varian, stok, foto sebagai teks),
+  Pengaturan (routing + Tax), dan User (tambah user, ubah role,
+  nonaktifkan/aktifkan, reset password, ganti password sendiri). Semua
+  tampilan Tahap 3 sudah selesai; yang belum ada: upload foto, tambah
+  kategori, dan ubah/hapus meja (perlu endpoint backend).
 
 ## Cara menjalankan (di VS Code)
 
@@ -59,6 +65,12 @@ Tablet kasir ada di:
 
 ```
 http://localhost:5173/cashier
+```
+
+Halaman Admin ada di:
+
+```
+http://localhost:5173/admin
 ```
 
 Login dengan akun staf dari backend (mis. akun kasir; lihat akun awal
@@ -166,3 +178,34 @@ sudah dibuat di folder tersebut.
 - History lewat `GET /api/history` dengan filter nomor meja dan
   tanggal (`from`/`to`, format YYYY-MM-DD). Belum ada cetak struk
   atau buka laci otomatis: menunggu detail hardware.
+
+## Aturan yang diikuti di tampilan Admin
+
+- Khusus role admin. Kalau token yang tersimpan adalah akun kasir,
+  halaman menampilkan pesan khusus admin dan tombol keluar, tanpa
+  memanggil endpoint Admin. Kalau API menjawab 401, tampilan kembali
+  ke layar login, sama seperti dapur/kasir.
+- Meja: tambah lewat `POST /api/tables` (nomor unik, nama opsional).
+  QR diambil dari `GET /api/tables/{id}/qr` sebagai gambar, link
+  pelanggan dari field `qr_code` daftar meja, unduh QR lewat fetch
+  blob. Tidak ada ubah/hapus meja karena backend belum punya
+  endpoint-nya.
+- Menu: daftar lewat `GET /api/menu?all=1` supaya menu nonaktif tetap
+  terlihat. Tambah/ubah lewat `POST`/`PUT /api/menu` dengan varian
+  lengkap (grup + opsi + tambahan harga); kalau varian dikirim, backend
+  mengganti varian lama semua. Hapus di UI berarti `DELETE /api/menu`
+  (soft delete: nonaktif), dan menu bisa diaktifkan lagi lewat
+  `PUT` dengan `is_active: true`. Foto hanya teks `image_url`; file
+  foto baru tetap dicopy manual ke `public/menu-photos/`. Kategori
+  baru belum bisa dibuat; pakai 4 kategori dari seed.
+- Pengaturan: baca lewat `GET /api/settings`, simpan lewat
+  `PUT /api/settings` dengan field yang dikirim saja. Berlaku langsung
+  untuk pesanan baru.
+- User: daftar/tambah/ubah lewat `GET`/`POST`/`PATCH /api/users`
+  (admin saja, jawaban tidak membawa hash password). Tidak ada hapus
+  permanen: nonaktifkan/aktifkan lewat `is_active`. Tombol role/status
+  untuk akun sendiri dinonaktifkan di UI dan ditolak backend; backend
+  juga menolak menonaktifkan/menurunkan admin aktif terakhir. Reset
+  password user lain lewat `PATCH /api/users/{id}/password`, ganti
+  password sendiri lewat `POST /api/auth/change-password` dengan
+  password lama. Password minimal 6 karakter.

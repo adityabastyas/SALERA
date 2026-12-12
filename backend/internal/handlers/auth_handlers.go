@@ -28,14 +28,19 @@ func (s *Server) Login(w http.ResponseWriter, r *http.Request) {
 		ID           int64
 		PasswordHash string
 		Role         string
+		IsActive     int
 	}
 	err := s.DB.QueryRow(
-		"SELECT id, password_hash, role FROM users WHERE username = ?", body.Username,
-	).Scan(&user.ID, &user.PasswordHash, &user.Role)
+		"SELECT id, password_hash, role, is_active FROM users WHERE username = ?", body.Username,
+	).Scan(&user.ID, &user.PasswordHash, &user.Role, &user.IsActive)
 	if err == sql.ErrNoRows || !auth.CheckPassword(body.Password, user.PasswordHash) {
 		// Pesan sengaja sama untuk username salah / password salah,
 		// supaya tidak bocor username mana yang terdaftar.
 		writeError(w, http.StatusUnauthorized, "username atau password salah")
+		return
+	}
+	if user.IsActive == 0 {
+		writeError(w, http.StatusUnauthorized, "akun sudah dinonaktifkan, hubungi admin")
 		return
 	}
 	if err != nil {

@@ -208,6 +208,115 @@ export function getHistory(filter = {}) {
   return staffRequest(`/api/history${query ? `?${query}` : ''}`)
 }
 
+// --- Endpoint admin ---
+// Semua fungsi di bawah ini admin saja di backend (adminOnly), kecuali
+// ganti password sendiri yang boleh untuk semua staf yang login.
+// Menu admin memakai ?all=1 supaya menu yang dinonaktifkan (soft delete)
+// tetap terlihat dan bisa diaktifkan lagi.
+
+// Daftar menu untuk admin, termasuk yang nonaktif.
+export function getAdminMenu() {
+  return staffRequest('/api/menu?all=1')
+}
+
+// Tambah meja baru. Backend memberi nama default "Meja N" kalau name
+// kosong; nomor meja harus unik (backend menjawab 409 kalau sudah ada).
+export function createTable({ number, name = '' }) {
+  return staffRequest('/api/tables', {
+    method: 'POST',
+    body: JSON.stringify({ number, name }),
+  })
+}
+
+// URL gambar QR PNG satu meja (endpoint publik, tanpa token).
+export function tableQRUrl(tableId) {
+  return `${API_BASE_URL}/api/tables/${tableId}/qr`
+}
+
+// Tambah menu. variants: [{name, options:[{name, price_delta}]}].
+// stock -1 berarti tidak dilacak, 0 berarti habis.
+export function createMenu(menu) {
+  return staffRequest('/api/menu', {
+    method: 'POST',
+    body: JSON.stringify(menu),
+  })
+}
+
+// Ubah menu. Field yang dikirim saja yang diubah, kecuali variants:
+// kalau variants dikirim (walau []), varian lama diganti semua.
+export function updateMenu(id, patch) {
+  return staffRequest(`/api/menu/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(patch),
+  })
+}
+
+// Nonaktifkan menu (soft delete backend: is_active=0, data pesanan
+// lama tetap utuh). Aktifkan lagi lewat updateMenu dengan is_active: true.
+export function deleteMenu(id) {
+  return staffRequest(`/api/menu/${id}`, { method: 'DELETE' })
+}
+
+// Ubah stok satu menu. stock -1 tidak dilacak, 0 habis.
+export function updateStock(id, stock) {
+  return staffRequest(`/api/menu/${id}/stock`, {
+    method: 'PATCH',
+    body: JSON.stringify({ stock }),
+  })
+}
+
+// Simpan pengaturan. Hanya field yang dikirim yang diubah:
+// {routing_mode, tax_enabled, tax_percent, tax_label}.
+export function updateSettings(patch) {
+  return staffRequest('/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify(patch),
+  })
+}
+
+// --- Kelola user (admin saja) ---
+
+// Daftar user. Jawaban tidak pernah membawa hash password.
+export function getUsers() {
+  return staffRequest('/api/users')
+}
+
+// Tambah user. password minimal 6 karakter, role admin/kasir.
+export function createUser({ username, password, role }) {
+  return staffRequest('/api/users', {
+    method: 'POST',
+    body: JSON.stringify({ username, password, role }),
+  })
+}
+
+// Ubah role / status aktif user lain. Backend menolak perubahan pada
+// akun sendiri dan pada admin aktif terakhir.
+export function updateUser(id, patch) {
+  return staffRequest(`/api/users/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  })
+}
+
+// Reset password user lain (tanpa password lama). Minimal 6 karakter.
+export function resetUserPassword(id, password) {
+  return staffRequest(`/api/users/${id}/password`, {
+    method: 'PATCH',
+    body: JSON.stringify({ password }),
+  })
+}
+
+// Ganti password sendiri. Password lama harus benar.
+export function changeOwnPassword({ currentPassword, newPassword }) {
+  return staffRequest('/api/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  })
+}
+
 // Pesanan manual kasir (dari buku pesanan kertas). Hanya role kasir yang
 // boleh (backend: kasirOnly). send_to_kitchen=true -> status "baru" dan
 // masuk layar dapur; false -> status "siap", langsung bisa dibayar.
@@ -223,3 +332,4 @@ export function createManualOrder({ tableId, items, note = '', sendToKitchen }) 
     }),
   })
 }
+
