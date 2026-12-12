@@ -1,0 +1,1220 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  ApiError,
+  clearStaffAuth,
+  createManualOrder,
+  formatRupiah,
+  getBills,
+  getBillByCode,
+  getCategories,
+  getHistory,
+  getMenu,
+  getSettings,
+  getTableBill,
+  getTables,
+  loadStaffAuth,
+  loginStaff,
+  payBillByCode,
+  staffEventsUrl,
+} from '../../api/client.js'
+import './CashierPage.css'
+
+// Tampilan kasir: tablet kasir, di rute /cashier. Harus login dulu
+// (akun staf dari backend, token yang sama dengan layar dapur).
+// Satu halaman, tiga tab: Tagihan, Pesanan Manual, History.
+//
+// Aturan tampilan, sesuai kesepakatan:
+// - Tagihan = seluruh order yang belum lunas di satu meja, dibayar
+//   sekaligus. Tax dihitung ulang backend dari pengaturan saat ini,
+//   jadi angka yang ditampilkan adalah angka dari jawaban tagihan,
+//   bukan jumlah total tiap order.
+// - Buka tagihan lewat kode struk (scan barcode = ketik kode + Enter)
+//   atau lewat nomor meja kalau kertasnya hilang.
+// - Tax boleh diubah kasir untuk tagihan itu saja (persen/on-off +
+//   catatan); perubahan dicatat backend di history pembayaran. Kalau
+//   Tax tidak diubah, field tax_* tidak dikirim supaya tidak tercatat
+//   sebagai override.
+// - Pesanan manual hanya untuk role kasir (backend menolak admin
+//   dengan 403). Kalau yang login admin, bagian manual dinonaktifkan
+//   dengan penjelasan; tagihan, bayar, dan history tetap bisa dibuka.
+// - Setelah lunas, meja kembali kosong dan history tetap tersimpan.
+// - Belum ada cetak struk / buka laci otomatis di langkah ini: itu
+//   menunggu detail hardware printer dan laci.
+
+function statusLabel(status) {
+  if (status === 'baru') return 'Baru Masuk'
+  if (status === 'dimasak') return 'Sedang Dimasak'
+  if (status === 'siap') return 'Siap'
+  return status
+}
+
+function variantLabel(variant) {
+  if (typeof variant === 'string') return variant
+  if (!variant || typeof variant !== 'object') return ''
+  if (variant.variant && variant.option) return `${variant.variant}: ${variant.option}`
+  return variant.option || variant.name || ''
+}
+
+// Sama persis dengan CalcTax di backend (internal/db/db.go):
+// round(subtotal * persen / 100), 0 kalau Tax mati.
+function calcTax(subtotal, percent, enabled) {
+  if (!enabled || percent <= 0 || subtotal <= 0) return 0
+  return Math.floor((subtotal * percent + 50) / 100)
+}
+
+function parseAmount(text) {
+  const digits = String(text || '').replace(/[^\d]/g, '')
+  return digits ? Number(digits) : 0
+}
+
+function stockLabel(menu) {
+  if (menu.stock === 0) return 'Habis'
+  if (menu.stock > 0) return `Sisa ${menu.stock}`
+  return 'Tersedia'
+}
+
+export default function CashierPage() {
+  const [auth, setAuth] = useState(loadStaffAuth)
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [loggingIn, setLoggingIn] = useState(false)
+  const [loginError, setLoginError] = useState('')
+
+  const [tab, setTab] = useState('bills')
+  const [bills, setBills] = useState([])
+  const [settings, setSettings] = useState(null)
+  const [tables, setTables] = useState([])
+  const [menu, setMenu] = useState([])
+  const [categories, setCategories] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState('')
+
+  // Tagihan yang sedang dibuka + form bayar.
+  const [billCodeInput, setBillCodeInput] = useState('')
+  const [selectedBill, setSelectedBill] = useState(null)
+  const [billError, setBillError] = useState('')
+  const [openingBill, setOpeningBill] = useState(false)
+  const [amountText, setAmountText] = useState('')
+  const [taxEnabled, setTaxEnabled] = useState(true)
+  const [taxPercent, setTaxPercent] = useState(10)
+  const [taxNote, setTaxNote] = useState('')
+  const [paying, setPaying] = useState(false)
+  const [payError, setPayError] = useState('')
+  const [lastPayment, setLastPayment] = useState(null)
+
+  // History.
+  const [history, setHistory] = useState([])
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyError, setHistoryError] = useState('')
+  const [historyTable, setHistoryTable] = useState('')
+  const [historyFrom, setHistoryFrom] = useState('')
+  const [historyTo, setHistoryTo] = useState('')
+
+  // Pesanan manual.
+  const [manualTableId, setManualTableId] = useState('')
+  const [manualSearch, setManualSearch] = useState('')
+  const [manualCategoryId, setManualCategoryId] = useState('all')
+  const [manualLines, setManualLines] = useState([])
+  const [sendToKitchen, setSendToKitchen] = useState(true)
+  const [manualError, setManualError] = useState('')
+  const [manualSuccess, setManualSuccess] = useState(null)
+  const [creatingManual, setCreatingManual] = useState(false)
+  const [modalMenu, setModalMenu] = useState(null)
+  const [modalQty, setModalQty] = useState(1)
+  const [modalNote, setModalNote] = useState('')
+  const [modalSelections, setModalSelections] = useState({})
+
+  function handleAuthError(err) {
+    if (err instanceof ApiError && err.status === 401) {
+      clearStaffAuth()
+      setAuth(null)
+      setLoginError('Sesi habis atau token tidak valid. Login lagi.')
+      return true
+    }
+    return false
+  }
+
+  const loadData = useCallback(async () => {
+    setLoadError('')
+    try {
+      const [billsData, settingsData, tablesData, menuData, categoriesData] =
+        await Promise.all([getBills(), getSettings(), getTables(), getMenu(), getCategories()])
+      setBills(billsData)
+      setSettings(settingsData)
+      setTables(tablesData)
+      setMenu(menuData)
+      setCategories(categoriesData)
+    } catch (err) {
+      if (!handleAuthError(err)) setLoadError(err.message)
+    }
+    // handleAuthError didefinisikan di dalam komponen dan tidak stabil
+    // antar-render; pemanggilan di sini aman karena hanya memakai
+    // clearStaffAuth/setAuth/setLoginError yang stabil.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const loadHistoryData = useCallback(async () => {
+    setHistoryError('')
+    setHistoryLoading(true)
+    try {
+      const data = await getHistory({
+        table: historyTable.trim() || undefined,
+        from: historyFrom || undefined,
+        to: historyTo || undefined,
+      })
+      setHistory(data)
+    } catch (err) {
+      if (!handleAuthError(err)) setHistoryError(err.message)
+    } finally {
+      setHistoryLoading(false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [historyTable, historyFrom, historyTo])
+
+  useEffect(() => {
+    if (!auth) return
+    setLoading(true)
+    loadData().finally(() => setLoading(false))
+    const poll = window.setInterval(loadData, 30000)
+    return () => window.clearInterval(poll)
+  }, [auth, loadData])
+
+  useEffect(() => {
+    if (!auth) return
+    const url = staffEventsUrl()
+    if (!url) return
+    const source = new EventSource(url)
+    const onEvent = () => loadData()
+    source.addEventListener('order_created', onEvent)
+    source.addEventListener('order_status', onEvent)
+    source.addEventListener('order_paid', onEvent)
+    source.addEventListener('table_cleared', onEvent)
+    return () => source.close()
+  }, [auth, loadData])
+
+  useEffect(() => {
+    if (auth && tab === 'history') loadHistoryData()
+  }, [auth, tab, loadHistoryData])
+
+  // Tagihan yang dipilih ikut segar kalau daftar tagihan berubah (SSE/poll):
+  // kalau mejanya sudah lunas, pilihan dikosongkan.
+  useEffect(() => {
+    if (!selectedBill) return
+    const fresh = bills.find((b) => b.table_id === selectedBill.table_id)
+    if (!fresh) setSelectedBill(null)
+    else if (fresh !== selectedBill) setSelectedBill(fresh)
+  }, [bills, selectedBill])
+
+  const visibleBills = useMemo(
+    () =>
+      bills.filter((bill) =>
+        (bill.orders || []).some((order) => order.routing_mode !== 'dapur'),
+      ),
+    [bills],
+  )
+
+  const canManual = auth?.user?.role === 'kasir'
+
+  const filteredMenu = useMemo(() => {
+    const q = manualSearch.trim().toLowerCase()
+    return menu.filter((item) => {
+      if (manualCategoryId !== 'all' && item.category_id !== Number(manualCategoryId)) return false
+      if (!q) return true
+      return (
+        item.name.toLowerCase().includes(q) ||
+        (item.description || '').toLowerCase().includes(q)
+      )
+    })
+  }, [menu, manualCategoryId, manualSearch])
+
+  const manualSubtotal = useMemo(
+    () => manualLines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0),
+    [manualLines],
+  )
+
+  // Preview bayar dihitung ulang di frontend dengan rumus yang sama
+  // dengan backend, supaya kasir melihat angka final sebelum menekan
+  // Bayar. Angka yang sah tetap jawaban backend setelah pembayaran.
+  const payPreview = useMemo(() => {
+    if (!selectedBill) return null
+    const taxAmount = calcTax(selectedBill.subtotal, taxPercent, taxEnabled)
+    const total = selectedBill.subtotal + taxAmount
+    const paid = parseAmount(amountText)
+    return { taxAmount, total, paid, change: paid - total }
+  }, [selectedBill, taxPercent, taxEnabled, amountText])
+
+  const taxChanged = useMemo(() => {
+    if (!selectedBill) return false
+    return taxEnabled !== selectedBill.tax_enabled || taxPercent !== selectedBill.tax_percent
+  }, [selectedBill, taxEnabled, taxPercent])
+
+  function openBill(bill) {
+    setSelectedBill(bill)
+    setBillError('')
+    setPayError('')
+    setLastPayment(null)
+    setTaxEnabled(bill.tax_enabled)
+    setTaxPercent(bill.tax_percent)
+    setTaxNote('')
+    setAmountText('')
+  }
+
+  async function openBillByCode(event) {
+    event?.preventDefault()
+    const code = billCodeInput.trim().toUpperCase()
+    if (!code) return
+    setOpeningBill(true)
+    setBillError('')
+    try {
+      openBill(await getBillByCode(code))
+    } catch (err) {
+      if (!handleAuthError(err)) {
+        setBillError(err.message)
+      }
+    } finally {
+      setOpeningBill(false)
+    }
+  }
+
+  async function openBillByTable(tableId) {
+    if (!tableId) return
+    setOpeningBill(true)
+    setBillError('')
+    try {
+      openBill(await getTableBill(Number(tableId)))
+    } catch (err) {
+      if (!handleAuthError(err)) setBillError(err.message)
+    } finally {
+      setOpeningBill(false)
+    }
+  }
+
+  async function handlePay() {
+    if (!selectedBill || !payPreview || paying) return
+    if (payPreview.paid < payPreview.total) {
+      setPayError(
+        `Uang kurang ${formatRupiah(payPreview.total - payPreview.paid)}. Total yang harus dibayar ${formatRupiah(payPreview.total)}.`,
+      )
+      return
+    }
+    const confirmed = window.confirm(
+      `Bayar tagihan ${selectedBill.bill_code} (Meja ${selectedBill.table_number})?\n` +
+        `Total: ${formatRupiah(payPreview.total)}\n` +
+        `Dibayar: ${formatRupiah(payPreview.paid)}\n` +
+        `Kembalian: ${formatRupiah(payPreview.change)}`,
+    )
+    if (!confirmed) return
+    setPaying(true)
+    setPayError('')
+    try {
+      const payload = { amount_paid: payPreview.paid, method: 'tunai' }
+      if (taxChanged) {
+        payload.tax_percent = taxPercent
+        payload.tax_enabled = taxEnabled
+        payload.tax_note = taxNote.trim()
+      }
+      const payment = await payBillByCode(selectedBill.bill_code, payload)
+      setLastPayment(payment)
+      setSelectedBill(null)
+      setAmountText('')
+      setTaxNote('')
+      await loadData()
+      await loadHistoryData()
+    } catch (err) {
+      if (err instanceof ApiError && err.data?.shortfall != null) {
+        setPayError(
+          `Uang kurang ${formatRupiah(err.data.shortfall)}. Total yang harus dibayar ${formatRupiah(err.data.total)}.`,
+        )
+      } else if (!handleAuthError(err)) {
+        setPayError(err.message)
+      }
+    } finally {
+      setPaying(false)
+    }
+  }
+
+  function handleLoginSubmit(event) {
+    event.preventDefault()
+    setLoggingIn(true)
+    setLoginError('')
+    loginStaff({ username: username.trim(), password })
+      .then((nextAuth) => {
+        setAuth(nextAuth)
+        setPassword('')
+      })
+      .catch((err) => setLoginError(err.message))
+      .finally(() => setLoggingIn(false))
+  }
+
+  function handleLogout() {
+    clearStaffAuth()
+    setAuth(null)
+    setBills([])
+    setSelectedBill(null)
+    setHistory([])
+    setManualLines([])
+    setLoginError('')
+  }
+
+  // --- Pesanan manual: modal varian, sama polanya dengan pelanggan ---
+
+  function openManualModal(item) {
+    if (item.stock === 0) return
+    setModalMenu(item)
+    setModalQty(1)
+    setModalNote('')
+    const initial = {}
+    for (const variant of item.variants || []) {
+      if (variant.options.length > 1) initial[variant.id] = variant.options[0].id
+      else initial[variant.id] = false
+    }
+    setModalSelections(initial)
+    setManualError('')
+  }
+
+  function modalOptionIds() {
+    if (!modalMenu) return []
+    const ids = []
+    for (const variant of modalMenu.variants || []) {
+      const value = modalSelections[variant.id]
+      if (typeof value === 'number') ids.push(value)
+      else if (value === true && variant.options.length === 1) ids.push(variant.options[0].id)
+    }
+    return ids.sort((a, b) => a - b)
+  }
+
+  function modalUnitPrice() {
+    if (!modalMenu) return 0
+    let price = modalMenu.price
+    for (const variant of modalMenu.variants || []) {
+      for (const option of variant.options) {
+        if (modalOptionIds().includes(option.id)) price += option.price_delta
+      }
+    }
+    return price
+  }
+
+  function modalOptionLabels() {
+    if (!modalMenu) return []
+    const labels = []
+    for (const variant of modalMenu.variants || []) {
+      for (const option of variant.options) {
+        if (modalOptionIds().includes(option.id)) labels.push(`${variant.name}: ${option.name}`)
+      }
+    }
+    return labels
+  }
+
+  function addManualLine() {
+    if (!modalMenu) return
+    const optionIds = modalOptionIds()
+    const note = modalNote.trim()
+    const key = `${modalMenu.id}|${optionIds.join(',')}|${note}`
+    const unitPrice = modalUnitPrice()
+    setManualLines((prev) => {
+      const existing = prev.find((l) => l.key === key)
+      if (!existing) {
+        return [
+          ...prev,
+          {
+            key,
+            menuId: modalMenu.id,
+            name: modalMenu.name,
+            unitPrice,
+            qty: modalQty,
+            note,
+            optionIds,
+            optionLabels: modalOptionLabels(),
+            stock: modalMenu.stock,
+          },
+        ]
+      }
+      const max = modalMenu.stock >= 0 ? modalMenu.stock : 99
+      return prev.map((l) =>
+        l.key === key ? { ...l, qty: Math.min(max, l.qty + modalQty) } : l,
+      )
+    })
+    setModalMenu(null)
+  }
+
+  function changeManualQty(key, delta) {
+    setManualLines((prev) =>
+      prev
+        .map((line) => {
+          if (line.key !== key) return line
+          const max = line.stock >= 0 ? line.stock : 99
+          return { ...line, qty: Math.max(0, Math.min(max, line.qty + delta)) }
+        })
+        .filter((line) => line.qty > 0),
+    )
+  }
+
+  async function submitManualOrder() {
+    const tableId = Number(manualTableId)
+    if (!tableId || manualLines.length === 0 || creatingManual) return
+    setCreatingManual(true)
+    setManualError('')
+    setManualSuccess(null)
+    try {
+      const order = await createManualOrder({
+        tableId,
+        items: manualLines.map((line) => ({
+          menu_id: line.menuId,
+          qty: line.qty,
+          note: line.note,
+          variant_option_ids: line.optionIds,
+        })),
+        sendToKitchen,
+      })
+      setManualSuccess(order)
+      setManualLines([])
+      await loadData()
+      const freshMenu = await getMenu()
+      setMenu(freshMenu)
+    } catch (err) {
+      if (!handleAuthError(err)) setManualError(err.message)
+    } finally {
+      setCreatingManual(false)
+    }
+  }
+
+  if (!auth) {
+    return (
+      <div className="cashier-page">
+        <header className="cashier-topbar">
+          <div className="cashier-topbar-inner">
+            <span className="cashier-brand">Salera</span>
+            <nav className="cashier-nav" aria-label="Tampilan">
+              <a className="cashier-nav-item" href="/order">
+                Pelanggan
+              </a>
+              <a className="cashier-nav-item" href="/kitchen">
+                Dapur
+              </a>
+              <span className="cashier-nav-item cashier-nav-item--active">Kasir</span>
+              <span className="cashier-nav-item" title="Menyusul di Tahap 3 berikutnya">
+                Admin
+              </span>
+            </nav>
+          </div>
+        </header>
+        <main className="cashier-main cashier-main--narrow">
+          <section className="cashier-login-card">
+            <h1>Login Kasir</h1>
+            <p className="cashier-muted">
+              Kasir memakai akun staf dari backend. Pesanan manual hanya bisa
+              dibuat akun kasir; akun admin tetap bisa membuka tagihan,
+              membayar, dan melihat history. Sesi berlaku 12 jam di tablet
+              ini.
+            </p>
+            <form onSubmit={handleLoginSubmit}>
+              <label className="cashier-field">
+                <span>Username</span>
+                <input
+                  type="text"
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  required
+                />
+              </label>
+              <label className="cashier-field">
+                <span>Password</span>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+              </label>
+              {loginError && (
+                <p className="cashier-alert cashier-alert--error" role="alert">
+                  {loginError}
+                </p>
+              )}
+              <button type="submit" className="cashier-login-button" disabled={loggingIn}>
+                {loggingIn ? 'Masuk…' : 'Masuk'}
+              </button>
+            </form>
+          </section>
+        </main>
+      </div>
+    )
+  }
+
+  return (
+    <div className="cashier-page">
+      <header className="cashier-topbar">
+        <div className="cashier-topbar-inner">
+          <span className="cashier-brand">Salera</span>
+          <nav className="cashier-nav" aria-label="Tampilan">
+            <a className="cashier-nav-item" href="/order">
+              Pelanggan
+            </a>
+            <a className="cashier-nav-item" href="/kitchen">
+              Dapur
+            </a>
+            <span className="cashier-nav-item cashier-nav-item--active">Kasir</span>
+            <span className="cashier-nav-item" title="Menyusul di Tahap 3 berikutnya">
+              Admin
+            </span>
+          </nav>
+          <div className="cashier-user">
+            <span className="cashier-muted cashier-small">
+              {auth.user.username} ({auth.user.role})
+            </span>
+            <button type="button" className="cashier-logout-button" onClick={handleLogout}>
+              Keluar
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="cashier-main">
+        <div className="cashier-head">
+          <h1>Kasir</h1>
+          <p className="cashier-muted">
+            Pembayaran tunai setelah makan. Satu tagihan melunasi semua
+            pesanan di meja itu sekaligus; setelah lunas, meja kembali
+            kosong untuk pelanggan berikutnya.
+          </p>
+        </div>
+
+        <div className="cashier-tabs" role="tablist" aria-label="Bagian kasir">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'bills'}
+            className={tab === 'bills' ? 'cashier-tab cashier-tab--active' : 'cashier-tab'}
+            onClick={() => setTab('bills')}
+          >
+            Tagihan ({visibleBills.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'manual'}
+            className={tab === 'manual' ? 'cashier-tab cashier-tab--active' : 'cashier-tab'}
+            onClick={() => setTab('manual')}
+          >
+            Pesanan Manual
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'history'}
+            className={tab === 'history' ? 'cashier-tab cashier-tab--active' : 'cashier-tab'}
+            onClick={() => setTab('history')}
+          >
+            History
+          </button>
+        </div>
+
+        {settings?.routing_mode === 'dapur' && (
+          <p className="cashier-alert cashier-alert--warning" role="status">
+            Mode pengiriman saat ini: Dapur Saja. Pesanan baru tidak masuk ke
+            kasir sampai mode diubah di pengaturan (admin).
+          </p>
+        )}
+
+        {loadError && (
+          <div className="cashier-alert cashier-alert--error" role="alert">
+            <p>{loadError}</p>
+            <button type="button" onClick={loadData}>
+              Coba lagi
+            </button>
+          </div>
+        )}
+
+        {tab === 'bills' && (
+          <div className="cashier-bills-layout">
+            <section className="cashier-card">
+              <h2>Tagihan belum lunas</h2>
+              <form className="cashier-code-form" onSubmit={openBillByCode}>
+                <label className="cashier-field">
+                  <span>Kode tagihan (scan barcode struk)</span>
+                  <input
+                    type="text"
+                    placeholder="Contoh: SLR-5-001"
+                    value={billCodeInput}
+                    onChange={(e) => setBillCodeInput(e.target.value)}
+                  />
+                </label>
+                <button type="submit" disabled={openingBill || !billCodeInput.trim()}>
+                  {openingBill ? 'Membuka…' : 'Buka tagihan'}
+                </button>
+              </form>
+              <label className="cashier-field">
+                <span>Atau pilih meja (kalau kertas struk hilang)</span>
+                <select
+                  value=""
+                  onChange={(e) => openBillByTable(e.target.value)}
+                  disabled={openingBill}
+                >
+                  <option value="">Pilih meja…</option>
+                  {tables.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      Meja {t.number} ({t.status})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {billError && (
+                <p className="cashier-alert cashier-alert--error" role="alert">
+                  {billError}
+                </p>
+              )}
+              {loading && bills.length === 0 && <p className="cashier-muted">Memuat tagihan…</p>}
+              {!loading && visibleBills.length === 0 && (
+                <p className="cashier-muted">
+                  Tidak ada tagihan belum lunas untuk kasir. Tagihan muncul
+                  begitu ada pesanan yang routing-nya ke kasir.
+                </p>
+              )}
+              <ul className="cashier-bill-list">
+                {visibleBills.map((bill) => (
+                  <li key={bill.table_id}>
+                    <button
+                      type="button"
+                      className={
+                        selectedBill?.table_id === bill.table_id
+                          ? 'cashier-bill-button cashier-bill-button--selected'
+                          : 'cashier-bill-button'
+                      }
+                      onClick={() => openBill(bill)}
+                    >
+                      <span className="cashier-bill-main">
+                        <strong>Meja {bill.table_number}</strong>
+                        <span className="cashier-muted cashier-small">
+                          {bill.bill_code} · {(bill.orders || []).length} pesanan
+                        </span>
+                      </span>
+                      <strong>{formatRupiah(bill.total)}</strong>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <button type="button" className="cashier-refresh-button" onClick={loadData}>
+                Muat ulang
+              </button>
+            </section>
+
+            <section className="cashier-card">
+              <h2>Detail tagihan</h2>
+              {lastPayment && (
+                <p className="cashier-alert cashier-alert--success" role="status">
+                  Pembayaran berhasil: {lastPayment.bill_code} (Meja{' '}
+                  {lastPayment.table_number}). Total {formatRupiah(lastPayment.total)},
+                  dibayar {formatRupiah(lastPayment.amount_paid)}, kembalian{' '}
+                  {formatRupiah(lastPayment.change)}. Meja sudah kosong.
+                </p>
+              )}
+              {!selectedBill ? (
+                <p className="cashier-muted">
+                  Pilih tagihan dari daftar, ketik kode struknya, atau pilih
+                  nomor mejanya. Struk kertas tidak wajib; barcode hanya jalan
+                  pintas.
+                </p>
+              ) : (
+                <>
+                  <p>
+                    <strong>Meja {selectedBill.table_number}</strong> ·{' '}
+                    {selectedBill.bill_code}
+                  </p>
+                  <ul className="cashier-bill-items">
+                    {(selectedBill.orders || []).map((order) => (
+                      <li key={order.id} className="cashier-bill-order">
+                        <div className="cashier-bill-order-head">
+                          <strong>{order.bill_code}</strong>
+                          <span className="cashier-muted cashier-small">
+                            {statusLabel(order.status)}
+                          </span>
+                        </div>
+                        <ul>
+                          {order.items.map((item) => (
+                            <li key={item.id}>
+                              {item.name} × {item.qty} — {formatRupiah(item.subtotal)}
+                              {(item.variants || [])
+                                .map(variantLabel)
+                                .filter(Boolean)
+                                .map((label) => (
+                                  <span key={label} className="cashier-muted cashier-small">
+                                    {' '}
+                                    ({label})
+                                  </span>
+                                ))}
+                              {item.note ? ` (catatan: ${item.note})` : ''}
+                            </li>
+                          ))}
+                        </ul>
+                      </li>
+                    ))}
+                  </ul>
+                  <dl className="cashier-totals">
+                    <div>
+                      <dt>Subtotal</dt>
+                      <dd>{formatRupiah(selectedBill.subtotal)}</dd>
+                    </div>
+                    <div>
+                      <dt>
+                        {selectedBill.tax_label || 'Tax'}
+                        {taxEnabled
+                          ? ` ${taxPercent}%`
+                          : ' (tidak aktif)'}
+                      </dt>
+                      <dd>{formatRupiah(payPreview?.taxAmount || 0)}</dd>
+                    </div>
+                    <div className="cashier-totals-total">
+                      <dt>Total yang harus dibayar</dt>
+                      <dd>{formatRupiah(payPreview?.total || 0)}</dd>
+                    </div>
+                  </dl>
+
+                  <fieldset className="cashier-tax-box">
+                    <legend>Tax untuk tagihan ini</legend>
+                    <label className="cashier-check">
+                      <input
+                        type="checkbox"
+                        checked={taxEnabled}
+                        onChange={(e) => setTaxEnabled(e.target.checked)}
+                      />
+                      <span>Tax aktif</span>
+                    </label>
+                    <label className="cashier-field">
+                      <span>Persen Tax (0–100)</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={taxPercent}
+                        onChange={(e) =>
+                          setTaxPercent(Math.max(0, Math.min(100, Number(e.target.value) || 0)))
+                        }
+                      />
+                    </label>
+                    {taxChanged && (
+                      <label className="cashier-field">
+                        <span>Catatan perubahan Tax (opsional, tercatat di history)</span>
+                        <input
+                          type="text"
+                          placeholder="Contoh: Tax ditiadakan atas permintaan pelanggan"
+                          value={taxNote}
+                          onChange={(e) => setTaxNote(e.target.value)}
+                        />
+                      </label>
+                    )}
+                    {taxChanged && (
+                      <p className="cashier-muted cashier-small">
+                        Perubahan ini hanya untuk tagihan ini dan dicatat di
+                        history. Pengaturan default Tax tidak berubah.
+                      </p>
+                    )}
+                  </fieldset>
+
+                  <label className="cashier-field">
+                    <span>Uang dibayar (tunai, Rp)</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Contoh: 50000"
+                      value={amountText}
+                      onChange={(e) => setAmountText(e.target.value)}
+                    />
+                  </label>
+                  <div className="cashier-quick-amounts">
+                    <button type="button" onClick={() => setAmountText(String(payPreview?.total || 0))}>
+                      Uang pas
+                    </button>
+                    {[20000, 50000, 100000].map((amount) => (
+                      <button key={amount} type="button" onClick={() => setAmountText(String(amount))}>
+                        {formatRupiah(amount)}
+                      </button>
+                    ))}
+                  </div>
+                  {payPreview && payPreview.paid > 0 && (
+                    <p className="cashier-change">
+                      Kembalian:{' '}
+                      <strong>
+                        {payPreview.change >= 0
+                          ? formatRupiah(payPreview.change)
+                          : `kurang ${formatRupiah(-payPreview.change)}`}
+                      </strong>
+                    </p>
+                  )}
+                  {payError && (
+                    <p className="cashier-alert cashier-alert--error" role="alert">
+                      {payError}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className="cashier-pay-button"
+                    disabled={paying || !payPreview || payPreview.paid <= 0}
+                    onClick={handlePay}
+                  >
+                    {paying ? 'Menyimpan…' : `Bayar · ${formatRupiah(payPreview?.total || 0)}`}
+                  </button>
+                  <p className="cashier-muted cashier-small">
+                    Pembayaran ini melunasi semua pesanan di meja ini
+                    sekaligus. Belum ada cetak struk atau buka laci otomatis
+                    di langkah ini.
+                  </p>
+                </>
+              )}
+            </section>
+          </div>
+        )}
+
+        {tab === 'manual' && (
+          <div className="cashier-manual-layout">
+            <section className="cashier-card">
+              <h2>Pesanan manual</h2>
+              {!canManual ? (
+                <p className="cashier-alert cashier-alert--warning" role="status">
+                  Kamu login sebagai {auth.user.role}. Pesanan manual hanya
+                  bisa dibuat akun kasir (backend menolak admin). Login ulang
+                  dengan akun kasir untuk memakai bagian ini.
+                </p>
+              ) : (
+                <p className="cashier-muted">
+                  Untuk pesanan dari buku kertas. Pilih meja, tambahkan menu
+                  seperti di pelanggan, lalu kirim ke dapur atau langsung
+                  siap dibayar.
+                </p>
+              )}
+              <label className="cashier-field">
+                <span>Meja</span>
+                <select
+                  value={manualTableId}
+                  onChange={(e) => setManualTableId(e.target.value)}
+                  disabled={!canManual}
+                >
+                  <option value="">Pilih meja…</option>
+                  {tables.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      Meja {t.number} ({t.status})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="cashier-field">
+                <span>Cari menu</span>
+                <input
+                  type="search"
+                  placeholder="Cari menu, mis. geprek…"
+                  value={manualSearch}
+                  onChange={(e) => setManualSearch(e.target.value)}
+                  disabled={!canManual}
+                />
+              </label>
+              <div className="cashier-category-pills">
+                <button
+                  type="button"
+                  className={
+                    manualCategoryId === 'all'
+                      ? 'cashier-category-pill cashier-category-pill--active'
+                      : 'cashier-category-pill'
+                  }
+                  onClick={() => setManualCategoryId('all')}
+                  disabled={!canManual}
+                >
+                  Semua
+                </button>
+                {categories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className={
+                      manualCategoryId === String(cat.id)
+                        ? 'cashier-category-pill cashier-category-pill--active'
+                        : 'cashier-category-pill'
+                    }
+                    onClick={() => setManualCategoryId(String(cat.id))}
+                    disabled={!canManual}
+                  >
+                    {cat.name}
+                  </button>
+                ))}
+              </div>
+              {filteredMenu.length === 0 ? (
+                <p className="cashier-muted">Menu tidak ditemukan untuk pilihan ini.</p>
+              ) : (
+                <ul className="cashier-menu-list">
+                  {filteredMenu.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        className="cashier-menu-button"
+                        disabled={!canManual || item.stock === 0}
+                        onClick={() => openManualModal(item)}
+                      >
+                        <span>
+                          <strong>{item.name}</strong>
+                          <span className="cashier-muted cashier-small">
+                            {' '}
+                            · {item.category} · {stockLabel(item)}
+                          </span>
+                        </span>
+                        <strong>{formatRupiah(item.price)}</strong>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="cashier-card">
+              <h2>Item pesanan manual</h2>
+              {manualSuccess && (
+                <p className="cashier-alert cashier-alert--success" role="status">
+                  Pesanan manual {manualSuccess.bill_code} terkirim (
+                  {manualSuccess.status === 'siap'
+                    ? 'langsung siap dibayar'
+                    : 'dikirim ke dapur'}
+                  ). Totalnya {formatRupiah(manualSuccess.total)}.
+                </p>
+              )}
+              {manualLines.length === 0 ? (
+                <p className="cashier-muted">
+                  Belum ada item. Klik menu di sebelah kiri untuk menambahkannya.
+                </p>
+              ) : (
+                <>
+                  <ul className="cashier-cart-list">
+                    {manualLines.map((line) => (
+                      <li key={line.key} className="cashier-cart-line">
+                        <div>
+                          <strong>{line.name}</strong>
+                          {line.optionLabels.map((label) => (
+                            <span key={label} className="cashier-muted cashier-small">
+                              {' '}
+                              ({label})
+                            </span>
+                          ))}
+                          {line.note && (
+                            <span className="cashier-muted cashier-small"> Catatan: {line.note}</span>
+                          )}
+                          <span className="cashier-cart-price">
+                            {formatRupiah(line.unitPrice)} × {line.qty} ={' '}
+                            {formatRupiah(line.unitPrice * line.qty)}
+                          </span>
+                        </div>
+                        <div className="cashier-cart-actions">
+                          <button type="button" onClick={() => changeManualQty(line.key, -1)} aria-label={`Kurangi ${line.name}`}>
+                            −
+                          </button>
+                          <span>{line.qty}</span>
+                          <button type="button" onClick={() => changeManualQty(line.key, 1)} aria-label={`Tambah ${line.name}`}>
+                            +
+                          </button>
+                          <button
+                            type="button"
+                            className="cashier-remove-button"
+                            onClick={() =>
+                              setManualLines((prev) => prev.filter((l) => l.key !== line.key))
+                            }
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                  <p>
+                    Subtotal <strong>{formatRupiah(manualSubtotal)}</strong>
+                  </p>
+                  <p className="cashier-muted cashier-small">
+                    Tax dihitung server saat pesanan dibuat, sesuai pengaturan.
+                  </p>
+                </>
+              )}
+              <label className="cashier-check">
+                <input
+                  type="checkbox"
+                  checked={sendToKitchen}
+                  onChange={(e) => setSendToKitchen(e.target.checked)}
+                  disabled={!canManual}
+                />
+                <span>Kirim ke dapur (kalau dimatikan, pesanan langsung siap dibayar)</span>
+              </label>
+              {manualError && (
+                <p className="cashier-alert cashier-alert--error" role="alert">
+                  {manualError}
+                </p>
+              )}
+              <button
+                type="button"
+                className="cashier-pay-button"
+                disabled={!canManual || !manualTableId || manualLines.length === 0 || creatingManual}
+                onClick={submitManualOrder}
+              >
+                {creatingManual ? 'Menyimpan…' : 'Buat pesanan manual'}
+              </button>
+            </section>
+          </div>
+        )}
+
+        {tab === 'history' && (
+          <section className="cashier-card">
+            <h2>History pembayaran</h2>
+            <form
+              className="cashier-history-filters"
+              onSubmit={(e) => {
+                e.preventDefault()
+                loadHistoryData()
+              }}
+            >
+              <label className="cashier-field">
+                <span>Nomor meja (kosong = semua)</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="Contoh: 5"
+                  value={historyTable}
+                  onChange={(e) => setHistoryTable(e.target.value)}
+                />
+              </label>
+              <label className="cashier-field">
+                <span>Dari tanggal</span>
+                <input type="date" value={historyFrom} onChange={(e) => setHistoryFrom(e.target.value)} />
+              </label>
+              <label className="cashier-field">
+                <span>Sampai tanggal</span>
+                <input type="date" value={historyTo} onChange={(e) => setHistoryTo(e.target.value)} />
+              </label>
+              <button type="submit" disabled={historyLoading}>
+                {historyLoading ? 'Memuat…' : 'Tampilkan'}
+              </button>
+            </form>
+            {historyError && (
+              <p className="cashier-alert cashier-alert--error" role="alert">
+                {historyError}
+              </p>
+            )}
+            {historyLoading && history.length === 0 && <p className="cashier-muted">Memuat history…</p>}
+            {!historyLoading && history.length === 0 && (
+              <p className="cashier-muted">Belum ada pembayaran untuk filter ini.</p>
+            )}
+            <ul className="cashier-history-list">
+              {history.map((row) => (
+                <li key={row.payment_id} className="cashier-history-row">
+                  <div className="cashier-history-head">
+                    <strong>{row.bill_code}</strong>
+                    <span>Meja {row.table_number}</span>
+                    <span>{formatRupiah(row.total)}</span>
+                  </div>
+                  <span className="cashier-muted cashier-small">
+                    {new Date(row.created_at).toLocaleString('id-ID')} · Kasir: {row.cashier} ·{' '}
+                    Dibayar {formatRupiah(row.amount_paid)} · Kembalian{' '}
+                    {formatRupiah(row.change_amount)} · Tax {row.tax_percent}%{' '}
+                    {formatRupiah(row.tax_amount)}
+                  </span>
+                  {row.tax_note && (
+                    <span className="cashier-muted cashier-small">Catatan Tax: {row.tax_note}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </main>
+
+      {modalMenu && (
+        <div className="cashier-modal-overlay" onClick={() => setModalMenu(null)}>
+          <div
+            className="cashier-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Tambah ${modalMenu.name}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="cashier-modal-head">
+              <h2>{modalMenu.name}</h2>
+              <button type="button" className="cashier-modal-close" onClick={() => setModalMenu(null)} aria-label="Tutup">
+                ×
+              </button>
+            </div>
+            <p className="cashier-muted">{modalMenu.description}</p>
+            {(modalMenu.variants || []).map((variant) => (
+              <fieldset key={variant.id} className="cashier-variant-group">
+                <legend>{variant.name}</legend>
+                {variant.options.length === 1 ? (
+                  <label className="cashier-variant-option">
+                    <input
+                      type="checkbox"
+                      checked={modalSelections[variant.id] === true}
+                      onChange={(e) =>
+                        setModalSelections((prev) => ({ ...prev, [variant.id]: e.target.checked }))
+                      }
+                    />
+                    <span>
+                      {variant.options[0].name}
+                      {variant.options[0].price_delta > 0 &&
+                        ` (+${formatRupiah(variant.options[0].price_delta)})`}
+                    </span>
+                  </label>
+                ) : (
+                  variant.options.map((option) => (
+                    <label key={option.id} className="cashier-variant-option">
+                      <input
+                        type="radio"
+                        name={`variant-${variant.id}`}
+                        checked={modalSelections[variant.id] === option.id}
+                        onChange={() =>
+                          setModalSelections((prev) => ({ ...prev, [variant.id]: option.id }))
+                        }
+                      />
+                      <span>
+                        {option.name}
+                        {option.price_delta > 0 &&
+                          ` (+${formatRupiah(option.price_delta)})`}
+                      </span>
+                    </label>
+                  ))
+                )}
+              </fieldset>
+            ))}
+            <label className="cashier-field">
+              <span>Catatan untuk item ini (opsional)</span>
+              <input
+                type="text"
+                placeholder="Contoh: tidak pakai bawang"
+                value={modalNote}
+                onChange={(e) => setModalNote(e.target.value)}
+              />
+            </label>
+            <div className="cashier-modal-foot">
+              <div className="cashier-qty-stepper">
+                <button
+                  type="button"
+                  aria-label="Kurangi jumlah"
+                  disabled={modalQty <= 1}
+                  onClick={() => setModalQty((q) => Math.max(1, q - 1))}
+                >
+                  −
+                </button>
+                <span>{modalQty}</span>
+                <button
+                  type="button"
+                  aria-label="Tambah jumlah"
+                  disabled={modalQty >= (modalMenu.stock >= 0 ? Math.max(1, modalMenu.stock) : 99)}
+                  onClick={() =>
+                    setModalQty((q) =>
+                      Math.min(modalMenu.stock >= 0 ? Math.max(1, modalMenu.stock) : 99, q + 1),
+                    )
+                  }
+                >
+                  +
+                </button>
+              </div>
+              <button type="button" className="cashier-pay-button" onClick={addManualLine}>
+                Tambah · {formatRupiah(modalUnitPrice() * modalQty)}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

@@ -12,10 +12,14 @@ export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'
 
 export class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, data = null) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    // Isi jawaban error backend apa adanya, mis. {total, shortfall}
+    // saat pembayaran kurang. Kasir memakainya untuk menampilkan
+    // kekurangan uang tanpa menebak-nebak dari pesan teks.
+    this.data = data
   }
 }
 
@@ -38,7 +42,11 @@ async function request(path, options = {}) {
   const data = await response.json().catch(() => null)
   if (!response.ok) {
     // Backend selalu menjawab {error: "..."} kalau gagal (lihat handlers/helpers.go).
-    throw new ApiError(data?.error || `Backend menjawab HTTP ${response.status}`, response.status)
+    throw new ApiError(
+      data?.error || `Backend menjawab HTTP ${response.status}`,
+      response.status,
+      data,
+    )
   }
   return data
 }
@@ -148,4 +156,70 @@ export function staffEventsUrl() {
   const auth = loadStaffAuth()
   if (!auth) return null
   return `${API_BASE_URL}/api/events?token=${encodeURIComponent(auth.token)}`
+}
+
+// --- Endpoint kasir ---
+
+// Daftar tagihan belum lunas, satu per meja. Tagihan dihitung backend
+// dari semua order yang belum lunas di meja itu; Tax dihitung ulang dari
+// pengaturan saat ini (lihat computeBill di handlers/bills.go), jadi
+// total tagihan bisa berbeda dari jumlah total tiap order kalau
+// pengaturan Tax berubah setelah order dibuat. Penyaringan routing_mode
+// dilakukan frontend di CashierPage (sembunyikan tagihan yang semua
+// order-nya hanya ke dapur).
+export function getBills() {
+  return staffRequest('/api/bills')
+}
+
+// Buka tagihan lewat kode di struk (mis. SLR-5-001). Ini yang dipakai
+// scan barcode: scanner barcode biasanya mengetikkan kode + Enter.
+export function getBillByCode(billCode) {
+  return staffRequest(`/api/bills/${encodeURIComponent(billCode)}`)
+}
+
+// Buka tagihan lewat nomor meja (id database meja), untuk bayar manual
+// kalau kertas struknya hilang.
+export function getTableBill(tableId) {
+  return staffRequest(`/api/tables/${tableId}/bill`)
+}
+
+// Bayar seluruh tagihan satu meja sekaligus, lewat kode tagihannya.
+// payload: {amount_paid, method: 'tunai', tax_percent?, tax_enabled?,
+// tax_note?}. tax_* hanya dikirim kalau kasir mengubah Tax untuk tagihan
+// ini; kalau tidak dikirim, backend memakai pengaturan saat ini dan tidak
+// mencatatnya sebagai override. Uang kurang ditolak backend dengan
+// {error: "uang kurang", total, shortfall}.
+export function payBillByCode(billCode, payload) {
+  return staffRequest(`/api/bills/${encodeURIComponent(billCode)}/pay`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+// History pembayaran. filter: {table, from, to, limit} — from/to tanggal
+// YYYY-MM-DD. Backend membatasi 100 baris default, maks 500.
+export function getHistory(filter = {}) {
+  const params = new URLSearchParams()
+  if (filter.table) params.set('table', String(filter.table))
+  if (filter.from) params.set('from', filter.from)
+  if (filter.to) params.set('to', filter.to)
+  if (filter.limit) params.set('limit', String(filter.limit))
+  const query = params.toString()
+  return staffRequest(`/api/history${query ? `?${query}` : ''}`)
+}
+
+// Pesanan manual kasir (dari buku pesanan kertas). Hanya role kasir yang
+// boleh (backend: kasirOnly). send_to_kitchen=true -> status "baru" dan
+// masuk layar dapur; false -> status "siap", langsung bisa dibayar.
+// items: [{ menu_id, qty, note, variant_option_ids }]
+export function createManualOrder({ tableId, items, note = '', sendToKitchen }) {
+  return staffRequest('/api/orders/manual', {
+    method: 'POST',
+    body: JSON.stringify({
+      table_id: tableId,
+      items,
+      note,
+      send_to_kitchen: sendToKitchen,
+    }),
+  })
 }

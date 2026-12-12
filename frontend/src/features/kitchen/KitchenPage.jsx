@@ -220,9 +220,9 @@ export default function KitchenPage() {
                 Pelanggan
               </a>
               <span className="kitchen-nav-item kitchen-nav-item--active">Dapur</span>
-              <span className="kitchen-nav-item" title="Menyusul di Tahap 3 berikutnya">
+              <a className="kitchen-nav-item" href="/cashier">
                 Kasir
-              </span>
+              </a>
               <span className="kitchen-nav-item" title="Menyusul di Tahap 3 berikutnya">
                 Admin
               </span>
@@ -283,9 +283,9 @@ export default function KitchenPage() {
               Pelanggan
             </a>
             <span className="kitchen-nav-item kitchen-nav-item--active">Dapur</span>
-            <span className="kitchen-nav-item" title="Menyusul di Tahap 3 berikutnya">
+            <a className="kitchen-nav-item" href="/cashier">
               Kasir
-            </span>
+            </a>
             <span className="kitchen-nav-item" title="Menyusul di Tahap 3 berikutnya">
               Admin
             </span>

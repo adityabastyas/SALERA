@@ -14,9 +14,17 @@
   diperbarui otomatis lewat SSE. Tombol Mulai Masak (baru → dimasak)
   dan Siap (dimasak → siap); pesanan yang sudah Siap hilang dari layar.
   Batal hanya selagi masih baru, stok dikembalikan backend.
-- **Kasir, admin (belum ada):** folder `src/features/cashier/` dan
-  `src/features/admin/` masih kerangka `.gitkeep`. Dibuat di langkah
-  Tahap 3 berikutnya, satu fitur satu branch.
+- **Kasir (selesai, Tahap 3 langkah 3):** React + Vite di
+  `src/features/cashier/`, terhubung ke API backend di port 8080 lewat
+  rute `/cashier`. Login staf dulu (token yang sama dengan dapur),
+  lalu tiga tab: Tagihan, Pesanan Manual, History. Bayar tunai
+  melunasi seluruh tagihan satu meja sekaligus, dengan Tax yang boleh
+  diubah untuk tagihan itu saja. Pesanan manual hanya untuk role
+  kasir; admin yang login hanya bisa membuka tagihan, membayar, dan
+  melihat history.
+- **Admin (belum ada):** folder `src/features/admin/` masih kerangka
+  `.gitkeep`. Dibuat di langkah Tahap 3 terakhir, satu fitur satu
+  branch.
 
 ## Cara menjalankan (di VS Code)
 
@@ -45,6 +53,12 @@ Layar dapur ada di:
 
 ```
 http://localhost:5173/kitchen
+```
+
+Tablet kasir ada di:
+
+```
+http://localhost:5173/cashier
 ```
 
 Login dengan akun staf dari backend (mis. akun kasir; lihat akun awal
@@ -120,3 +134,35 @@ sudah dibuat di folder tersebut.
 - Tombol mengikuti alur yang disepakati: `baru → dimasak → siap`.
   Tombol Batal hanya tampil untuk status `baru` dan memakai konfirmasi
   browser; pembatalan mengembalikan stok lewat backend.
+
+## Aturan yang diikuti di tampilan kasir
+
+- Login dan token sama dengan dapur (`localStorage`, 12 jam). Kalau API
+  menjawab 401, tampilan kembali ke layar login.
+- Tagihan diambil dari `GET /api/bills` dan diperbarui lewat SSE yang
+  sama dengan dapur, plus muat ulang tiap 30 detik. Tagihan yang
+  semua order-nya routing `dapur` disembunyikan; tagihan yang
+  setidaknya satu order-nya routing `kasir`/`keduanya` ditampilkan.
+  Kalau mode saat ini `dapur`, tampil peringatan bahwa pesanan baru
+  tidak masuk kasir.
+- Angka tagihan (subtotal, Tax, total) diambil apa adanya dari jawaban
+  tagihan backend, karena backend menghitung ulang Tax dari
+  pengaturan saat ini. Preview Tax/kembalian di frontend memakai
+  rumus yang sama dengan `CalcTax` backend, tapi angka yang sah
+  tetap jawaban pembayaran backend.
+- Buka tagihan lewat `GET /api/bills/{bill_code}` (kode struk/scan
+  barcode) atau `GET /api/tables/{id}/bill` (pilih meja, untuk struk
+  hilang). Bayar lewat `POST /api/bills/{bill_code}/pay` dengan
+  `amount_paid` dan `method: "tunai"`; uang kurang ditolak backend
+  dan kekurangannya ditampilkan dari field `shortfall` jawaban error.
+- Tax per tagihan: field `tax_percent`/`tax_enabled`/`tax_note`
+  hanya dikirim kalau kasir mengubah Tax dari angka tagihan; kalau
+  tidak diubah, backend memakai pengaturan saat ini dan tidak
+  mencatatnya sebagai override.
+- Pesanan manual lewat `POST /api/orders/manual`, hanya role kasir.
+  `send_to_kitchen=true` membuat status `baru` (masuk dapur),
+  `false` membuat status `siap` (langsung bisa dibayar). Varian,
+  catatan, dan batas stok mengikuti pola yang sama dengan pelanggan.
+- History lewat `GET /api/history` dengan filter nomor meja dan
+  tanggal (`from`/`to`, format YYYY-MM-DD). Belum ada cetak struk
+  atau buka laci otomatis: menunggu detail hardware.
