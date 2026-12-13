@@ -107,6 +107,11 @@ export default function CustomerPage() {
   // kasir, dan Admin tidak disentuh sama sekali.
   const [showFinishDialog, setShowFinishDialog] = useState(false)
   const [finishedNotice, setFinishedNotice] = useState(false)
+  // Popup "Pesanan terkirim" setelah checkout: ditampilkan sebagai popup,
+  // BUKAN dengan memindahkan sheet ke tab Tagihan. Tujuannya supaya
+  // pelanggan tidak langsung berhadapan dengan tombol Selesai & Bayar
+  // di Kasir dan salah tekan padahal masih mau pesan lagi.
+  const [orderSentDialog, setOrderSentDialog] = useState(null)
 
   // Sheet untuk HP: dibuka dari tombol Keranjang/Tagihan di kanan atas
   // header (selalu terlihat) atau bar bawah, supaya checkout dan total
@@ -386,9 +391,12 @@ export default function CustomerPage() {
       setCart([])
       setLastSuccess(order)
       setFinishedNotice(false)
-      // Di HP, sheet langsung pindah ke tab Tagihan supaya total tagihan
-      // terlihat tanpa scroll ke bawah.
-      setSheetTab('bill')
+      // Sengaja TIDAK pindah ke tab Tagihan: pelanggan yang masih mau
+      // pesan lagi tidak boleh langsung berhadapan dengan tombol
+      // Selesai & Bayar di Kasir (rawan salah tekan). Popup di bawah
+      // yang memberi tahu pesanan terkirim, dan pelanggan memilih
+      // sendiri mau lanjut pesan atau lihat tagihan.
+      setOrderSentDialog(order)
       // Stok berubah setelah checkout, muat ulang menu supaya
       // label "Sisa" dan tombol "Habis" selalu sesuai data terbaru.
       const freshMenu = await getMenu()
@@ -941,6 +949,25 @@ export default function CustomerPage() {
         confirmLabel="Ya, selesai"
         onConfirm={finishOrdering}
         onCancel={() => setShowFinishDialog(false)}
+      />
+
+      <ConfirmDialog
+        open={!!orderSentDialog}
+        title="Pesanan terkirim"
+        message={
+          orderSentDialog
+            ? `Pesanan ${orderSentDialog.bill_code} terkirim (${routingLabel(orderSentDialog.routing_mode)}). Totalnya ${formatYen(orderSentDialog.total)}.\nBayar di kasir setelah selesai makan. Kamu bisa pesan lagi, atau lihat tagihan.`
+            : ''
+        }
+        confirmLabel="Lihat Tagihan"
+        cancelLabel="Lanjut Pesan"
+        onConfirm={() => {
+          setOrderSentDialog(null)
+          // Hanya pindah tab kalau sheet HP sedang terbuka; di layar
+          // besar tagihan sudah terlihat di sidebar tanpa membuka sheet.
+          if (cartSheetOpen) setSheetTab('bill')
+        }}
+        onCancel={() => setOrderSentDialog(null)}
       />
     </div>
   )

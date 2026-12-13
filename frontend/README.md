@@ -153,6 +153,11 @@ untuk menu contoh yang belum punya foto upload.
   itu, lewat popup konfirmasi Salera; backend/kasir/Admin tidak disentuh.
   Pesanan yang sudah lunas di kasir tidak lagi dihitung di total yang
   belum dibayar dan tampil dicoret dengan keterangan sudah dibayar.
+  Setelah checkout, tampil popup Salera "Pesanan terkirim" (kode tagihan,
+  total, dan bayar di kasir); sheet TIDAK langsung pindah ke tab Tagihan,
+  supaya pelanggan yang masih mau pesan lagi tidak salah tekan tombol
+  Selesai & Bayar di Kasir. Dari popup, pelanggan memilih Lanjut Pesan
+  atau Lihat Tagihan.
 - Di HP/tablet (≤900px), keranjang hanya lewat sheet: tombol Keranjang
   di kanan atas header yang selalu terlihat, atau bar bawah, membuka
   panel keranjang dengan tombol Checkout di dalamnya, jadi checkout
