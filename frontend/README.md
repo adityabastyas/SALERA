@@ -21,18 +21,22 @@
   melunasi seluruh tagihan satu meja sekaligus, dengan Tax yang boleh
   diubah untuk tagihan itu saja. Pesanan manual hanya untuk role
   kasir; admin yang login hanya bisa membuka tagihan, membayar, dan
-  melihat history.
+  melihat history (tanpa tombol hapus history). Filter history lengkap:
+  semua, hari, minggu, bulan, tahun, dan rentang tanggal; waktu bayar
+  ditampilkan lengkap dengan jam.
 - **Admin (selesai, Tahap 3 langkah 4 + rapikan):** React + Vite di
   `src/features/admin/`, terhubung ke API backend di port 8080 lewat
   rute `/admin`. Khusus role admin (akun kasir hanya melihat pesan
-  khusus admin). Empat tab: Meja (tambah meja, ubah nama, nonaktifkan/
-  aktifkan lagi, QR, salin link, unduh QR), Menu (tambah/ubah/
-  nonaktifkan, varian, stok, foto sebagai teks), Pengaturan (routing +
-  Tax + printer & laci), dan User (tambah user, ubah role,
-  nonaktifkan/aktifkan, reset password, ganti password sendiri). Semua
-  tampilan Tahap 3 sudah selesai; yang belum ada: upload foto, tambah
-  kategori, dan cetak fisik ke printer (pengaturan printer sudah ada,
-  cetak fisik diuji di tahap hardware).
+  khusus admin). Lima tab: Meja (tambah meja, ubah nama, nonaktifkan/
+  aktifkan lagi, hapus permanen hanya untuk meja tanpa history, QR,
+  salin link, unduh QR), Menu (tambah/ubah/nonaktifkan, varian, stok,
+  upload foto dengan preview), Pengaturan (routing + Tax + printer &
+  laci), User (tambah user, ubah role, nonaktifkan/aktifkan, reset
+  password, ganti password sendiri), dan History (filter lengkap +
+  hapus history; hanya admin, hapus catatan pembayaran saja, pesanan
+  tetap lunas). Semua tampilan Tahap 3 sudah selesai; yang belum ada:
+  tambah kategori, dan cetak fisik ke printer (pengaturan printer sudah
+  ada, cetak fisik diuji di tahap hardware).
 - **Pelanggan (rapikan + Batch B):** halaman pelanggan tidak lagi menampilkan
   link Dapur/Kasir/Admin dan tidak ada lagi strip demo. Pelanggan
   datang ke meja kosong dan scan QR meja itu; link QR membawa kode
@@ -107,6 +111,14 @@ tetap jalan dan menampilkan placeholder huruf awal nama menu.
 Backend belum menyimpan `image_url` (semua kosong), jadi pemetaan ini
 dipegang frontend. Kalau suatu saat backend mengisi `image_url`,
 `photoForMenu()` memakai `image_url` itu dulu.
+
+Sejak Batch C, Admin bisa meng-upload foto menu dari form menu (pilih
+file + preview, JPG/PNG/WebP maks 2 MB). Foto disimpan backend di
+folder `uploads/` (tidak masuk Git) dan `image_url`-nya menjadi
+`/uploads/<nama-acak>`; `photoForMenu()` mengubahnya menjadi alamat
+backend lengkap. Foto lama yang diganti/dihapus dibersihkan dari disk
+backend. Foto bawaan prototype di `public/menu-photos/` tetap dipakai
+untuk menu contoh yang belum punya foto upload.
 
 ## Aturan yang diikuti di tampilan pelanggan
 
@@ -208,7 +220,11 @@ sudah dibuat di folder tersebut.
   `false` membuat status `siap` (langsung bisa dibayar). Varian,
   catatan, dan batas stok mengikuti pola yang sama dengan pelanggan.
 - History lewat `GET /api/history` dengan filter nomor meja dan
-  tanggal (`from`/`to`, format YYYY-MM-DD). Saklar printer & laci
+  tanggal (`from`/`to`, format YYYY-MM-DD); frontend menghitung
+  rentang dari mode semua/hari/minggu/bulan/tahun/rentang. Hapus
+  history hanya di Admin (`DELETE /api/history/{id}` per item dan
+  `DELETE /api/history` per rentang/`scope=all`); kasir tidak punya
+  tombol hapus. Saklar printer & laci
   (aktif/nonaktif) bisa diubah kasir dan admin lewat
   `PUT /api/settings/printer`; pengaturan lengkapnya di Admin. Cetak
   fisik ke printer USB (HS-KH80UL, 80mm, ESC/POS) dan buka laci
@@ -228,15 +244,17 @@ sudah dibuat di folder tersebut.
   `PATCH /api/tables/{id}`; nomor meja tidak bisa diubah. Meja
   nonaktif tidak tampil di daftar pelanggan dan QR/pesanannya ditolak
   backend; meja yang masih ada tagihan belum lunas tidak bisa
-  dinonaktifkan. Tidak ada hapus meja permanen, supaya history tetap
-  utuh.
+  dinonaktifkan. Hapus permanen lewat `DELETE /api/tables/{id}`,
+  hanya untuk meja tanpa pesanan/history (field `has_orders` di
+  daftar meja); meja dengan history ditolak backend.
 - Menu: daftar lewat `GET /api/menu?all=1` supaya menu nonaktif tetap
   terlihat. Tambah/ubah lewat `POST`/`PUT /api/menu` dengan varian
   lengkap (grup + opsi + tambahan harga); kalau varian dikirim, backend
   mengganti varian lama semua. Hapus di UI berarti `DELETE /api/menu`
   (soft delete: nonaktif), dan menu bisa diaktifkan lagi lewat
-  `PUT` dengan `is_active: true`. Foto hanya teks `image_url`; file
-  foto baru tetap dicopy manual ke `public/menu-photos/`. Kategori
+  `PUT` dengan `is_active: true`. Foto di-upload lewat
+  `POST /api/uploads` (JPG/PNG/WebP, maks 2 MB) dan path hasilnya
+  disimpan di `image_url`; kolom teks foto sudah tidak ada. Kategori
   baru belum bisa dibuat; pakai 4 kategori dari seed.
 - Pengaturan: baca lewat `GET /api/settings`, simpan lewat
   `PUT /api/settings` dengan field yang dikirim saja. Berlaku langsung

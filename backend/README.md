@@ -64,6 +64,7 @@ tapi ada peringatan di terminal. Jangan pakai secret default untuk resto beneran
 | `JWT_SECRET` | (default, jangan dipakai beneran) | Rahasia tanda tangan token login |
 | `TABLE_QR_SECRET` | (kosong = pakai `JWT_SECRET`) | Rahasia kode QR meja; ganti secret = cetak ulang semua QR |
 | `CUSTOMER_BASE_URL` | `http://localhost:5173` | Alamat frontend pelanggan, dipakai untuk QR meja |
+| `UPLOAD_DIR` | `uploads` | Folder foto menu hasil upload (Batch C); tidak masuk Git, backup bersama database |
 
 ## 3. Login default — GANTI SETELAH DEMO
 
@@ -209,6 +210,7 @@ Header untuk endpoint staf: `Authorization: Bearer <token>`
 | `GET /api/tables/verify?table=N&key=K` | Publik | Periksa link QR meja; 404 kalau kode tidak cocok atau meja nonaktif |
 | `POST /api/tables` | Admin | Tambah meja `{number, name?}` |
 | `PATCH /api/tables/{id}` | Admin | Ubah nama / aktif-nonaktif `{name?, is_active?}`; nonaktifkan diblokir kalau masih ada tagihan belum lunas |
+| `DELETE /api/tables/{id}` | Admin | Hapus permanen, hanya meja tanpa pesanan/history; meja dengan history ditolak 409 |
 | `GET /api/tables/{id}/qr` | Publik | Gambar PNG QR meja (meja nonaktif: 404) |
 | `GET /api/tables/{id}/orders?key=K` | Publik | Status pesanan meja itu (termasuk `batal`) untuk HP pelanggan; 404 kalau kode QR tidak cocok |
 | `GET /api/tables/{id}/bill` | Staf | Tagihan meja (bayar manual) |
@@ -228,7 +230,11 @@ Header untuk endpoint staf: `Authorization: Bearer <token>`
 | `GET /api/bills` | Staf | Tagihan belum lunas per meja |
 | `GET /api/bills/{bill_code}` | Staf | Tagihan lewat kode struk |
 | `POST /api/bills/{bill_code}/pay` | Staf | Bayar `{amount_paid, tax_percent?, tax_enabled?, tax_note?}` |
-| `GET /api/history?table=&from=&to=` | Staf | History pembayaran (lunas) |
+| `GET /api/history?table=&from=&to=` | Staf | History pembayaran (lunas); waktu bayar = `created_at` |
+| `DELETE /api/history/{id}` | Admin | Hapus 1 catatan pembayaran; pesanan tetap lunas |
+| `DELETE /api/history?table=&from=&to=` | Admin | Hapus history dalam rentang filter; hapus semua hanya dengan `scope=all` |
+| `POST /api/uploads` | Admin | Upload foto menu (multipart `file`, JPG/PNG/WebP, maks 2 MB) → `{image_url: "/uploads/..."}` |
+| `GET /uploads/{filename}` | Publik | Sajikan foto menu hasil upload |
 | `GET /api/settings` | Staf | Mode + Tax + printer & laci saat ini |
 | `PUT /api/settings` | Admin | Ubah mode / Tax |
 | `PUT /api/settings/printer` | Staf | Ubah printer & laci saja `{printer_enabled?, printer_mode?, cashier_printer_enabled?, cashier_printer_model?, cashier_printer_connection?, cashier_printer_width_mm?, kitchen_printer_enabled?, kitchen_printer_model?, kitchen_printer_connection?, kitchen_printer_width_mm?, drawer_enabled?}` |

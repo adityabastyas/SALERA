@@ -122,6 +122,12 @@ export default function CashierPage() {
   const [historyTable, setHistoryTable] = useState('')
   const [historyFrom, setHistoryFrom] = useState('')
   const [historyTo, setHistoryTo] = useState('')
+  // Filter lengkap (tanpa tombol hapus di Kasir): semua, hari, minggu
+  // (Senin-Minggu), bulan, tahun, atau rentang tanggal.
+  const [historyMode, setHistoryMode] = useState('semua')
+  const [historyDay, setHistoryDay] = useState('')
+  const [historyMonth, setHistoryMonth] = useState('')
+  const [historyYear, setHistoryYear] = useState('')
 
   // Pesanan manual.
   const [manualTableId, setManualTableId] = useState('')
@@ -166,14 +172,40 @@ export default function CashierPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  function historyRange() {
+    if (historyMode === 'hari' && historyDay) return { from: historyDay, to: historyDay }
+    if (historyMode === 'minggu' && historyDay) {
+      const d = new Date(`${historyDay}T00:00:00`)
+      const day = (d.getDay() + 6) % 7
+      const monday = new Date(d)
+      monday.setDate(d.getDate() - day)
+      const sunday = new Date(monday)
+      sunday.setDate(monday.getDate() + 6)
+      const fmt = (x) => x.toISOString().slice(0, 10)
+      return { from: fmt(monday), to: fmt(sunday) }
+    }
+    if (historyMode === 'bulan' && historyMonth) {
+      const [y, m] = historyMonth.split('-').map(Number)
+      const last = new Date(y, m, 0).getDate()
+      const pad = (n) => String(n).padStart(2, '0')
+      return { from: `${y}-${pad(m)}-01`, to: `${y}-${pad(m)}-${pad(last)}` }
+    }
+    if (historyMode === 'tahun' && historyYear) {
+      return { from: `${historyYear}-01-01`, to: `${historyYear}-12-31` }
+    }
+    if (historyMode === 'rentang') return { from: historyFrom || undefined, to: historyTo || undefined }
+    return {}
+  }
+
   const loadHistoryData = useCallback(async () => {
     setHistoryError('')
     setHistoryLoading(true)
     try {
+      const range = historyRange()
       const data = await getHistory({
         table: historyTable.trim() || undefined,
-        from: historyFrom || undefined,
-        to: historyTo || undefined,
+        from: range.from,
+        to: range.to,
       })
       setHistory(data)
     } catch (err) {
@@ -182,7 +214,7 @@ export default function CashierPage() {
       setHistoryLoading(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [historyTable, historyFrom, historyTo])
+  }, [historyTable, historyFrom, historyTo, historyMode, historyDay, historyMonth, historyYear])
 
   useEffect(() => {
     if (!auth) return
@@ -1138,6 +1170,10 @@ export default function CashierPage() {
         {tab === 'history' && (
           <section className="cashier-card">
             <h2>History pembayaran</h2>
+            <p className="cashier-muted cashier-small">
+              Waktu bayar ditampilkan lengkap dengan jam di tiap baris. Hapus history hanya bisa
+              dilakukan admin di halaman Admin.
+            </p>
             <form
               className="cashier-history-filters"
               onSubmit={(e) => {
@@ -1145,6 +1181,47 @@ export default function CashierPage() {
                 loadHistoryData()
               }}
             >
+              <label className="cashier-field">
+                <span>Periode</span>
+                <select value={historyMode} onChange={(e) => setHistoryMode(e.target.value)}>
+                  <option value="semua">Semua</option>
+                  <option value="hari">Hari / tanggal</option>
+                  <option value="minggu">Minggu (Senin-Minggu)</option>
+                  <option value="bulan">Bulan</option>
+                  <option value="tahun">Tahun</option>
+                  <option value="rentang">Rentang tanggal</option>
+                </select>
+              </label>
+              {(historyMode === 'hari' || historyMode === 'minggu') && (
+                <label className="cashier-field">
+                  <span>Tanggal</span>
+                  <input type="date" value={historyDay} onChange={(e) => setHistoryDay(e.target.value)} />
+                </label>
+              )}
+              {historyMode === 'bulan' && (
+                <label className="cashier-field">
+                  <span>Bulan</span>
+                  <input type="month" value={historyMonth} onChange={(e) => setHistoryMonth(e.target.value)} />
+                </label>
+              )}
+              {historyMode === 'tahun' && (
+                <label className="cashier-field">
+                  <span>Tahun</span>
+                  <input type="number" min="2000" max="2100" value={historyYear} onChange={(e) => setHistoryYear(e.target.value)} placeholder="2026" />
+                </label>
+              )}
+              {historyMode === 'rentang' && (
+                <>
+                  <label className="cashier-field">
+                    <span>Dari tanggal</span>
+                    <input type="date" value={historyFrom} onChange={(e) => setHistoryFrom(e.target.value)} />
+                  </label>
+                  <label className="cashier-field">
+                    <span>Sampai tanggal</span>
+                    <input type="date" value={historyTo} onChange={(e) => setHistoryTo(e.target.value)} />
+                  </label>
+                </>
+              )}
               <label className="cashier-field">
                 <span>Nomor meja (kosong = semua)</span>
                 <input
@@ -1154,14 +1231,6 @@ export default function CashierPage() {
                   value={historyTable}
                   onChange={(e) => setHistoryTable(e.target.value)}
                 />
-              </label>
-              <label className="cashier-field">
-                <span>Dari tanggal</span>
-                <input type="date" value={historyFrom} onChange={(e) => setHistoryFrom(e.target.value)} />
-              </label>
-              <label className="cashier-field">
-                <span>Sampai tanggal</span>
-                <input type="date" value={historyTo} onChange={(e) => setHistoryTo(e.target.value)} />
               </label>
               <button type="submit" disabled={historyLoading}>
                 {historyLoading ? 'Memuat…' : 'Tampilkan'}

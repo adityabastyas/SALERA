@@ -259,6 +259,59 @@ export function updateTable(id, patch) {
   })
 }
 
+// Hapus permanen meja — admin saja. Backend menolak (409) meja yang
+// sudah pernah ada pesanan/history; meja seperti itu hanya bisa
+// dinonaktifkan lewat updateTable.
+export function deleteTable(id) {
+  return staffRequest(`/api/tables/${id}`, { method: 'DELETE' })
+}
+
+// Upload foto menu — admin saja. Mengirim multipart/form-data (bukan
+// JSON), jadi fetch ditulis sendiri di sini. Backend menjawab
+// {image_url: "/uploads/<nama-acak>"}; file maksimal 2 MB, JPG/PNG/WebP.
+export async function uploadMenuPhoto(file) {
+  const auth = loadStaffAuth()
+  if (!auth) throw new ApiError('Login dulu: sesi staf belum ada.', 401)
+  const form = new FormData()
+  form.append('file', file)
+  let response
+  try {
+    response = await fetch(`${API_BASE_URL}/api/uploads`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${auth.token}` },
+      body: form,
+    })
+  } catch {
+    throw new ApiError(
+      `Tidak bisa terhubung ke backend. Pastikan backend jalan di ${API_BASE_URL}.`,
+      0,
+    )
+  }
+  const data = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw new ApiError(data?.error || `Backend menjawab HTTP ${response.status}`, response.status, data)
+  }
+  return data
+}
+
+// Hapus SATU history pembayaran — admin saja. Pesanan tetap lunas.
+export function deleteHistoryItem(paymentId) {
+  return staffRequest(`/api/history/${paymentId}`, { method: 'DELETE' })
+}
+
+// Hapus history dalam rentang filter — admin saja. filter: {table, from,
+// to, scope}. scope='all' wajib kalau tanpa filter sama sekali (hapus
+// semua history). Menjawab {deleted, total}.
+export function deleteHistoryRange(filter = {}) {
+  const params = new URLSearchParams()
+  if (filter.table) params.set('table', String(filter.table))
+  if (filter.from) params.set('from', filter.from)
+  if (filter.to) params.set('to', filter.to)
+  if (filter.scope) params.set('scope', filter.scope)
+  const query = params.toString()
+  return staffRequest(`/api/history${query ? `?${query}` : ''}`, { method: 'DELETE' })
+}
+
 // Simpan pengaturan printer & laci saja. Boleh diubah admin DAN kasir;
 // routing dan Tax tetap admin saja lewat updateSettings.
 // patch: {printer_enabled?, printer_mode?, cashier_printer_*,

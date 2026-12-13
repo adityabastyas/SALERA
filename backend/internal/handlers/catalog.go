@@ -12,12 +12,13 @@ import (
 // Model katalog yang dikirim sebagai JSON.
 
 type Table struct {
-	ID       int64  `json:"id"`
-	Number   int    `json:"number"`
-	Name     string `json:"name"`
-	QRCode   string `json:"qr_code"`   // URL halaman pelanggan untuk meja ini
-	Status   string `json:"status"`    // kosong | terisi
-	IsActive bool   `json:"is_active"` // false = dinonaktifkan admin, QR/pesanan ditolak
+	ID        int64  `json:"id"`
+	Number    int    `json:"number"`
+	Name      string `json:"name"`
+	QRCode    string `json:"qr_code"`    // URL halaman pelanggan untuk meja ini
+	Status    string `json:"status"`     // kosong | terisi
+	IsActive  bool   `json:"is_active"`  // false = dinonaktifkan admin, QR/pesanan ditolak
+	HasOrders bool   `json:"has_orders"` // true = pernah ada pesanan/history, hapus permanen diblokir
 }
 
 type Category struct {
@@ -57,7 +58,8 @@ type MenuItem struct {
 // Default hanya meja aktif. ?all=1 menampilkan juga meja nonaktif
 // (untuk Admin, supaya bisa diaktifkan lagi), seperti menu.
 func (s *Server) ListTables(w http.ResponseWriter, r *http.Request) {
-	query := "SELECT id, number, name, status, is_active FROM tables"
+	query := `SELECT id, number, name, status, is_active,
+		EXISTS(SELECT 1 FROM orders WHERE table_id = tables.id) FROM tables`
 	if r.URL.Query().Get("all") != "1" {
 		query += " WHERE is_active = 1"
 	}
@@ -71,12 +73,13 @@ func (s *Server) ListTables(w http.ResponseWriter, r *http.Request) {
 	tables := []Table{}
 	for rows.Next() {
 		var t Table
-		var active int
-		if err := rows.Scan(&t.ID, &t.Number, &t.Name, &t.Status, &active); err != nil {
+		var active, hasOrders int
+		if err := rows.Scan(&t.ID, &t.Number, &t.Name, &t.Status, &active, &hasOrders); err != nil {
 			writeError(w, http.StatusInternalServerError, "gagal membaca meja")
 			return
 		}
 		t.IsActive = active == 1
+		t.HasOrders = hasOrders == 1
 		t.QRCode = s.customerURL(t.Number)
 		tables = append(tables, t)
 	}
@@ -219,6 +222,42 @@ func (s *Server) UpdateTable(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, current)
+}
+
+// DELETE /api/tables/{id} — admin. Hapus permanen, HANYA untuk meja yang
+// belum pernah ada pesanan/history sama sekali. Meja yang sudah punya
+// history (pesanan lunas/batal sekali pun) ditolak 409 dan hanya bisa
+// dinonaktifkan, supaya history tidak rusak. Meja tanpa pesanan pasti
+// kosong, jadi tidak ada tagihan yang hilang.
+func (s *Server) DeleteTable(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id meja tidak valid")
+		return
+	}
+	var exists int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM tables WHERE id = ?", id).Scan(&exists); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca meja")
+		return
+	}
+	if exists == 0 {
+		writeError(w, http.StatusNotFound, "meja tidak ditemukan")
+		return
+	}
+	var orderCount int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM orders WHERE table_id = ?", id).Scan(&orderCount); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal memeriksa history meja")
+		return
+	}
+	if orderCount > 0 {
+		writeError(w, http.StatusConflict, "meja sudah ada history pesanan, hanya bisa dinonaktifkan supaya history tetap utuh")
+		return
+	}
+	if _, err := s.DB.Exec("DELETE FROM tables WHERE id = ?", id); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal menghapus meja")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 // GET /api/tables/{id}/qr — publik. Mengembalikan gambar PNG QR meja.
@@ -447,7 +486,13 @@ func (s *Server) UpdateMenu(w http.ResponseWriter, r *http.Request) {
 		_, _ = s.DB.Exec("UPDATE menu_items SET price = ? WHERE id = ?", *body.Price, id)
 	}
 	if body.ImageURL != nil {
+		var oldImageURL string
+		_ = s.DB.QueryRow("SELECT image_url FROM menu_items WHERE id = ?", id).Scan(&oldImageURL)
 		_, _ = s.DB.Exec("UPDATE menu_items SET image_url = ? WHERE id = ?", *body.ImageURL, id)
+		// Foto upload lama yang diganti/dihapus dibersihkan dari disk.
+		if oldImageURL != "" && oldImageURL != *body.ImageURL {
+			s.deleteUploadedFile(oldImageURL)
+		}
 	}
 	if body.Stock != nil {
 		_, _ = s.DB.Exec("UPDATE menu_items SET stock = ? WHERE id = ?", *body.Stock, id)

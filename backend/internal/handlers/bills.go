@@ -346,3 +346,98 @@ func (s *Server) History(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, out)
 }
+
+// historyWhere membangun klausa WHERE yang sama untuk membaca dan
+// menghapus history, dari filter ?table= (nomor meja), ?from= dan ?to=
+// (tanggal YYYY-MM-DD, dibandingkan dengan tanggal pembayaran UTC).
+// Tanggal yang formatnya salah ditolak, supaya hapus per rentang tidak
+// diam-diam menghapus di luar rentang yang dimaksud.
+func historyWhere(get func(string) string) (string, []any, error) {
+	where := " WHERE 1=1"
+	args := []any{}
+	if get("table") != "" {
+		var n int
+		if _, err := fmt.Sscan(get("table"), &n); err != nil || n <= 0 {
+			return "", nil, fmt.Errorf("table harus nomor meja")
+		}
+		where += " AND t.number = ?"
+		args = append(args, n)
+	}
+	if get("from") != "" {
+		if _, err := time.Parse("2006-01-02", get("from")); err != nil {
+			return "", nil, fmt.Errorf("from harus tanggal YYYY-MM-DD")
+		}
+		where += " AND substr(p.created_at, 1, 10) >= ?"
+		args = append(args, get("from"))
+	}
+	if get("to") != "" {
+		if _, err := time.Parse("2006-01-02", get("to")); err != nil {
+			return "", nil, fmt.Errorf("to harus tanggal YYYY-MM-DD")
+		}
+		where += " AND substr(p.created_at, 1, 10) <= ?"
+		args = append(args, get("to"))
+	}
+	if get("from") != "" && get("to") != "" && get("from") > get("to") {
+		return "", nil, fmt.Errorf("from tidak boleh lebih besar dari to")
+	}
+	return where, args, nil
+}
+
+// DELETE /api/history/{id} — admin saja. Menghapus SATU catatan
+// pembayaran (per item). Pesanannya tetap tersimpan sebagai lunas —
+// yang hilang hanya baris history pembayarannya — sesuai keputusan
+// Batch C, supaya stok dan data meja tidak ikut rusak.
+func (s *Server) DeleteHistoryItem(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id history tidak valid")
+		return
+	}
+	res, err := s.DB.Exec("DELETE FROM payments WHERE id = ?", id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal menghapus history")
+		return
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		writeError(w, http.StatusNotFound, "history tidak ditemukan")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": n})
+}
+
+// DELETE /api/history?table=&from=&to= — admin saja. Menghapus history
+// pembayaran dalam rentang filter (per hari/minggu/bulan, lewat from/to
+// yang dihitung frontend). Hapus SEMUA history hanya kalau ?scope=all
+// dikirim eksplisit; tanpa filter dan tanpa scope=all ditolak, supaya
+// tidak ada hapus massal yang tidak disengaja. Seperti hapus per item,
+// pesanan tetap tersimpan sebagai lunas.
+func (s *Server) DeleteHistoryRange(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	get := q.Get
+	where, args, err := historyWhere(get)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if get("table") == "" && get("from") == "" && get("to") == "" && get("scope") != "all" {
+		writeError(w, http.StatusBadRequest, "tentukan filter meja/tanggal, atau scope=all untuk menghapus semua history")
+		return
+	}
+	fromClause := `SELECT p.id FROM payments p
+		JOIN orders o ON o.id = p.order_id
+		JOIN tables t ON t.id = o.table_id` + where
+	var deleted int64
+	var total int
+	if err := s.DB.QueryRow(
+		"SELECT COUNT(*), COALESCE(SUM(p.total), 0) FROM payments p JOIN orders o ON o.id = p.order_id JOIN tables t ON t.id = o.table_id"+where,
+		args...).Scan(&deleted, &total); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca history")
+		return
+	}
+	if _, err := s.DB.Exec("DELETE FROM payments WHERE id IN ("+fromClause+")", args...); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal menghapus history")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted, "total": total})
+}

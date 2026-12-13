@@ -29,6 +29,7 @@ type Server struct {
 	JWTSecret       string
 	TableLinkSecret string
 	CustomerBaseURL string
+	UploadDir       string // folder foto menu hasil upload (default: uploads/)
 }
 
 // userKey adalah kunci context untuk user yang sudah login.

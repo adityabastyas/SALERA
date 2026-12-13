@@ -6,10 +6,14 @@ import {
   createMenu,
   createTable,
   createUser,
+  deleteHistoryItem,
+  deleteHistoryRange,
   deleteMenu,
+  deleteTable,
   formatYen,
   getAdminMenu,
   getCategories,
+  getHistory,
   getSettings,
   getTables,
   getUsers,
@@ -21,20 +25,25 @@ import {
   updatePrinterSettings,
   updateSettings,
   updateTable,
+  uploadMenuPhoto,
   updateUser,
 } from '../../api/client.js'
 import MenuPhoto from '../../components/MenuPhoto.jsx'
+import { photoForMenu } from '../../api/menuPhotos.js'
 import ConfirmDialog from '../../components/ConfirmDialog.jsx'
 import './AdminPage.css'
 
 // Admin: rute /admin, KHUSUS role admin. Akun kasir yang login hanya
 // melihat pesan khusus admin dan tombol keluar, tanpa isi Admin.
-// Empat tab: Meja (tambah/ubah nama/nonaktifkan meja + QR), Menu
-// (tambah/ubah/nonaktifkan, varian, stok), Pengaturan (routing + Tax +
-// printer & laci), User (tambah user, ubah role, nonaktifkan, reset
-// password, ganti password sendiri).
-// Tidak ada hapus meja atau hapus user permanen: meja/user dinonaktifkan
-// supaya history pesanan dan pembayaran tetap utuh.
+// Lima tab: Meja (tambah/ubah nama/nonaktifkan/hapus permanen meja tanpa
+// history + QR), Menu (tambah/ubah/nonaktifkan, varian, stok, upload
+// foto), Pengaturan (routing + Tax + printer & laci), User (tambah user,
+// ubah role, nonaktifkan, reset password, ganti password sendiri), dan
+// History (filter hari/minggu/bulan/tahun/rentang + hapus history,
+// admin saja; kasir melihat history tanpa tombol hapus di halaman Kasir).
+// Hapus permanen meja hanya untuk meja tanpa pesanan/history sama sekali;
+// meja dengan history hanya dinonaktifkan. Tidak ada hapus user permanen:
+// user dinonaktifkan supaya history tetap utuh.
 // Tidak ada hapus user permanen: user dinonaktifkan supaya history
 // pembayaran tetap utuh. Pengaman akun sendiri dan admin aktif terakhir
 // ditegakkan backend; frontend menonaktifkan tombol yang sama untuk
@@ -103,6 +112,25 @@ export default function AdminPage() {
   const [menuForm, setMenuForm] = useState(null)
   const [menuFormError, setMenuFormError] = useState('')
   const [savingMenu, setSavingMenu] = useState(false)
+  // Foto menu: file baru yang dipilih (belum di-upload sampai disimpan),
+  // preview-nya (URL blob atau foto tersimpan), dan tanda foto lama
+  // sengaja dihapus supaya kembali ke foto bawaan/tanpa foto.
+  const [menuPhotoFile, setMenuPhotoFile] = useState(null)
+  const [menuPhotoPreview, setMenuPhotoPreview] = useState('')
+  const [menuPhotoRemoved, setMenuPhotoRemoved] = useState(false)
+
+  // History pembayaran (tab History, admin saja). Filter lengkap:
+  // semua, hari, minggu (Senin-Minggu), bulan, tahun, atau rentang.
+  const [history, setHistory] = useState([])
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyError, setHistoryError] = useState('')
+  const [historyMode, setHistoryMode] = useState('semua')
+  const [historyDay, setHistoryDay] = useState('')
+  const [historyMonth, setHistoryMonth] = useState('')
+  const [historyYear, setHistoryYear] = useState('')
+  const [historyFrom, setHistoryFrom] = useState('')
+  const [historyTo, setHistoryTo] = useState('')
+  const [historyTable, setHistoryTable] = useState('')
 
   const [settingsForm, setSettingsForm] = useState({
     routing_mode: 'keduanya',
@@ -224,6 +252,131 @@ export default function AdminPage() {
     if (!handleAuthError(err)) setActionError(err.message)
   }
 
+  // Rentang tanggal (YYYY-MM-DD) dari mode filter history yang dipilih.
+  function historyRange() {
+    if (historyMode === 'hari' && historyDay) return { from: historyDay, to: historyDay }
+    if (historyMode === 'minggu' && historyDay) {
+      const d = new Date(`${historyDay}T00:00:00`)
+      const day = (d.getDay() + 6) % 7 // Senin = 0
+      const monday = new Date(d)
+      monday.setDate(d.getDate() - day)
+      const sunday = new Date(monday)
+      sunday.setDate(monday.getDate() + 6)
+      const fmt = (x) => x.toISOString().slice(0, 10)
+      return { from: fmt(monday), to: fmt(sunday) }
+    }
+    if (historyMode === 'bulan' && historyMonth) {
+      const [y, m] = historyMonth.split('-').map(Number)
+      const last = new Date(y, m, 0).getDate()
+      const pad = (n) => String(n).padStart(2, '0')
+      return { from: `${y}-${pad(m)}-01`, to: `${y}-${pad(m)}-${pad(last)}` }
+    }
+    if (historyMode === 'tahun' && historyYear) {
+      return { from: `${historyYear}-01-01`, to: `${historyYear}-12-31` }
+    }
+    if (historyMode === 'rentang') return { from: historyFrom || undefined, to: historyTo || undefined }
+    return {}
+  }
+
+  const loadAdminHistory = useCallback(async () => {
+    setHistoryError('')
+    setHistoryLoading(true)
+    try {
+      const range = historyRange()
+      const data = await getHistory({
+        table: historyTable.trim() || undefined,
+        from: range.from,
+        to: range.to,
+        limit: 500,
+      })
+      setHistory(data)
+    } catch (err) {
+      if (!handleAuthError(err)) setHistoryError(err.message)
+    } finally {
+      setHistoryLoading(false)
+    }
+  }, [historyMode, historyDay, historyMonth, historyYear, historyFrom, historyTo, historyTable])
+
+  // Muat history saat tab History dibuka atau filternya berubah.
+  // handleAuthError/loadData didefinisikan di bawah; pemanggilan ini
+  // hanya jalan setelah render, jadi tidak masalah urutannya.
+  useEffect(() => {
+    if (auth && auth.user?.role === 'admin' && tab === 'history') loadAdminHistory()
+  }, [auth, tab, loadAdminHistory])
+
+  async function handleDeleteHistoryItem(row) {
+    setConfirmDialog({
+      title: `Hapus history ${row.bill_code}?`,
+      message: `Catatan pembayaran ${row.bill_code} (Meja ${row.table_number}, total ${formatYen(row.total)}) akan dihapus permanen dan tidak bisa dikembalikan.\nPesanannya tetap tersimpan sebagai lunas; yang hilang hanya catatan pembayaran ini.`,
+      confirmLabel: 'Hapus history',
+      danger: true,
+      run: async () => {
+        setActionError('')
+        setNotice('')
+        try {
+          await deleteHistoryItem(row.payment_id)
+          await loadAdminHistory()
+          setNotice(`History ${row.bill_code} dihapus.`)
+        } catch (err) {
+          showError(err)
+        }
+      },
+    })
+  }
+
+  async function handleDeleteHistoryRange() {
+    const range = historyRange()
+    const total = history.reduce((sum, row) => sum + row.total, 0)
+    const scopeLabel =
+      historyMode === 'semua' && !historyTable.trim()
+        ? 'SEMUA history pembayaran'
+        : `${history.length} history hasil filter yang sedang tampil`
+    setConfirmDialog({
+      title: 'Hapus history hasil filter?',
+      message: `${scopeLabel} (total ${formatYen(total)}) akan dihapus permanen dan tidak bisa dikembalikan.\nPesanan-pesanan tetap tersimpan sebagai lunas; yang hilang hanya catatan pembayarannya.`,
+      confirmLabel: 'Hapus history',
+      danger: true,
+      run: async () => {
+        setActionError('')
+        setNotice('')
+        try {
+          const result = await deleteHistoryRange({
+            table: historyTable.trim() || undefined,
+            from: range.from,
+            to: range.to,
+            scope: historyMode === 'semua' && !historyTable.trim() ? 'all' : undefined,
+          })
+          await loadAdminHistory()
+          setNotice(`${result.deleted || 0} history dihapus.`)
+        } catch (err) {
+          showError(err)
+        }
+      },
+    })
+  }
+
+  // Hapus permanen meja: hanya ditawarkan untuk meja tanpa history;
+  // backend tetap memeriksa dan menolak kalau ada pesanan.
+  async function handleDeleteTable(table) {
+    setConfirmDialog({
+      title: `Hapus permanen ${table.name}?`,
+      message: 'Meja ini belum pernah ada pesanan/history, jadi bisa dihapus permanen. Nomor mejanya bisa dipakai lagi untuk meja baru. Tindakan ini tidak bisa dibatalkan.',
+      confirmLabel: 'Hapus permanen',
+      danger: true,
+      run: async () => {
+        setActionError('')
+        setNotice('')
+        try {
+          await deleteTable(table.id)
+          setTables(await getTables(true))
+          setNotice(`${table.name} dihapus permanen.`)
+        } catch (err) {
+          showError(err)
+        }
+      },
+    })
+  }
+
   async function handleAddTable(event) {
     event.preventDefault()
     const number = Number(tableNumber)
@@ -333,8 +486,47 @@ export default function AdminPage() {
     }
   }
 
+  function closeMenuForm() {
+    if (menuPhotoPreview.startsWith('blob:')) URL.revokeObjectURL(menuPhotoPreview)
+    setMenuForm(null)
+    setMenuPhotoFile(null)
+    setMenuPhotoPreview('')
+    setMenuPhotoRemoved(false)
+    setMenuFormError('')
+  }
+
+  // Pilih file foto: hanya JPG/PNG/WebP, maksimal 2 MB. File belum
+  // di-upload sampai menu disimpan; yang tampil hanya preview lokal.
+  function handlePhotoFile(file) {
+    if (!file) return
+    const allowed = ['image/jpeg', 'image/png', 'image/webp']
+    if (!allowed.includes(file.type)) {
+      setMenuFormError('Foto harus JPG, PNG, atau WebP.')
+      return
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setMenuFormError('Foto terlalu besar, maksimal 2 MB.')
+      return
+    }
+    if (menuPhotoPreview.startsWith('blob:')) URL.revokeObjectURL(menuPhotoPreview)
+    setMenuPhotoFile(file)
+    setMenuPhotoPreview(URL.createObjectURL(file))
+    setMenuPhotoRemoved(false)
+    setMenuFormError('')
+  }
+
+  function handleRemovePhoto() {
+    if (menuPhotoPreview.startsWith('blob:')) URL.revokeObjectURL(menuPhotoPreview)
+    setMenuPhotoFile(null)
+    setMenuPhotoPreview('')
+    setMenuPhotoRemoved(true)
+  }
+
   function startAddMenu() {
     setMenuForm(emptyMenuForm(categories[0]?.id))
+    setMenuPhotoFile(null)
+    setMenuPhotoPreview('')
+    setMenuPhotoRemoved(false)
     setMenuFormError('')
   }
 
@@ -354,6 +546,9 @@ export default function AdminPage() {
         options: (v.options || []).map((o) => ({ name: o.name, priceDeltaText: String(o.price_delta) })),
       })),
     })
+    setMenuPhotoFile(null)
+    setMenuPhotoPreview(photoForMenu(item) || '')
+    setMenuPhotoRemoved(false)
     setMenuFormError('')
   }
 
@@ -419,12 +614,27 @@ export default function AdminPage() {
       }
       variants.push({ name: variant.name.trim(), options })
     }
+    // Foto: file baru di-upload dulu, baru path-nya disimpan di menu.
+    // Kalau foto dihapus, image_url dikosongkan (kembali ke foto bawaan
+    // untuk menu contoh, atau tanpa foto untuk menu baru). Kalau tidak
+    // ada perubahan foto, image_url lama dipertahankan.
+    let imageUrl = menuForm.image_url.trim()
+    if (menuPhotoRemoved) imageUrl = ''
+    if (menuPhotoFile) {
+      try {
+        const uploaded = await uploadMenuPhoto(menuPhotoFile)
+        imageUrl = uploaded.image_url
+      } catch (err) {
+        setMenuFormError(err.message)
+        return
+      }
+    }
     const payload = {
       category_id: Number(menuForm.category_id),
       name: menuForm.name.trim(),
       description: menuForm.description.trim(),
       price,
-      image_url: menuForm.image_url.trim(),
+      image_url: imageUrl,
       stock,
       is_active: menuForm.is_active,
       variants,
@@ -441,7 +651,7 @@ export default function AdminPage() {
         setNotice(`Menu ${payload.name} ditambahkan.`)
       }
       setMenu(await getAdminMenu())
-      setMenuForm(null)
+      closeMenuForm()
     } catch (err) {
       if (err instanceof ApiError) setMenuFormError(err.message)
       else setMenuFormError(String(err))
@@ -778,7 +988,7 @@ export default function AdminPage() {
       <main className="admin-main">
         <div className="admin-head">
           <h1>Admin Salera</h1>
-          <p className="admin-muted">Kelola meja, menu, pengaturan, dan user dari satu halaman.</p>
+          <p className="admin-muted">Kelola meja, menu, pengaturan, user, dan history dari satu halaman. Admin punya kendali penuh, termasuk hapus history.</p>
         </div>
 
         <div className="admin-tabs" role="tablist" aria-label="Bagian Admin">
@@ -793,6 +1003,9 @@ export default function AdminPage() {
           </button>
           <button type="button" className={`admin-tab${tab === 'user' ? ' admin-tab--active' : ''}`} onClick={() => setTab('user')}>
             User
+          </button>
+          <button type="button" className={`admin-tab${tab === 'history' ? ' admin-tab--active' : ''}`} onClick={() => setTab('history')}>
+            History
           </button>
         </div>
 
@@ -823,10 +1036,11 @@ export default function AdminPage() {
               <p className="admin-muted admin-small">
                 Nomor meja harus unik dan tidak bisa diubah, karena nomor itu
                 identitas QR dan kode tagihan meja tersebut. Nama meja bisa
-                diubah di daftar di bawah. Meja tidak dihapus permanen:
-                meja dinonaktifkan supaya history-nya tetap tersimpan dan
-                bisa diaktifkan lagi. Meja yang masih ada tagihan belum
-                lunas tidak bisa dinonaktifkan.
+                diubah di daftar di bawah. Meja yang sudah ada history hanya
+                bisa dinonaktifkan, supaya history-nya tetap tersimpan dan
+                bisa diaktifkan lagi. Hapus permanen hanya untuk meja yang
+                belum pernah ada pesanan sama sekali. Meja yang masih ada
+                tagihan belum lunas tidak bisa dinonaktifkan.
               </p>
               <form onSubmit={handleAddTable}>
                 <label className="admin-field">
@@ -904,6 +1118,14 @@ export default function AdminPage() {
                           <button type="button" onClick={() => handleToggleTable(table)} disabled={savingTableEdit}>
                             {table.is_active ? 'Nonaktifkan meja' : 'Aktifkan lagi'}
                           </button>
+                          {!table.has_orders && (
+                            <button type="button" className="admin-button--danger" onClick={() => handleDeleteTable(table)}>
+                              Hapus permanen
+                            </button>
+                          )}
+                          {table.has_orders && (
+                            <span className="admin-muted admin-small">Ada history, tidak bisa dihapus permanen.</span>
+                          )}
                         </div>
                       </div>
                     </li>
@@ -956,7 +1178,24 @@ export default function AdminPage() {
                   </label>
                   <label className="admin-field">
                     <span>Foto (teks URL atau nama file, opsional)</span>
-                    <input type="text" value={menuForm.image_url} onChange={(e) => setMenuForm({ ...menuForm, image_url: e.target.value })} placeholder="/menu-photos/namafile.jpg" />
+                    {menuPhotoPreview ? (
+                      <div className="admin-photo-preview">
+                        <MenuPhoto menu={{ id: menuForm.id, name: menuForm.name, image_url: menuPhotoPreview || menuForm.image_url }} />
+                      </div>
+                    ) : (
+                      <p className="admin-muted admin-small">Belum ada foto. Menu contoh tanpa foto memakai foto bawaan.</p>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(e) => handlePhotoFile(e.target.files?.[0])}
+                    />
+                    {menuPhotoPreview && (
+                      <button type="button" onClick={handleRemovePhoto}>
+                        Hapus foto
+                      </button>
+                    )}
+                    <p className="admin-muted admin-small">JPG, PNG, atau WebP, maksimal 2 MB. Foto di-upload saat menu disimpan.</p>
                   </label>
                   <p className="admin-muted admin-small">
                     Foto baru harus dicopy manual ke folder <code>frontend/public/menu-photos/</code>.
@@ -1044,7 +1283,7 @@ export default function AdminPage() {
                     <button type="submit" className="admin-button admin-button--primary" disabled={savingMenu}>
                       {savingMenu ? 'Menyimpan…' : menuForm.id ? 'Simpan Perubahan' : 'Tambah Menu'}
                     </button>
-                    <button type="button" onClick={() => setMenuForm(null)}>
+                    <button type="button" onClick={closeMenuForm}>
                       Batal
                     </button>
                   </div>
@@ -1382,6 +1621,101 @@ export default function AdminPage() {
               )}
             </section>
           </div>
+        )}
+
+        {tab === 'history' && (
+          <section className="admin-card">
+            <h2>History pembayaran</h2>
+            <p className="admin-muted">
+              Admin punya kendali penuh atas history: lihat dengan filter lengkap dan hapus
+              kalau perlu. Menghapus history hanya menghapus catatan pembayaran; pesanan
+              tetap tersimpan sebagai lunas. Waktu bayar ditampilkan lengkap dengan jam.
+              Kasir tidak punya tombol hapus di halaman Kasir.
+            </p>
+            <div className="admin-history-filters">
+              <label className="admin-field">
+                <span>Periode</span>
+                <select value={historyMode} onChange={(e) => setHistoryMode(e.target.value)}>
+                  <option value="semua">Semua</option>
+                  <option value="hari">Hari / tanggal</option>
+                  <option value="minggu">Minggu (Senin-Minggu)</option>
+                  <option value="bulan">Bulan</option>
+                  <option value="tahun">Tahun</option>
+                  <option value="rentang">Rentang tanggal</option>
+                </select>
+              </label>
+              {(historyMode === 'hari' || historyMode === 'minggu') && (
+                <label className="admin-field">
+                  <span>Tanggal</span>
+                  <input type="date" value={historyDay} onChange={(e) => setHistoryDay(e.target.value)} />
+                </label>
+              )}
+              {historyMode === 'bulan' && (
+                <label className="admin-field">
+                  <span>Bulan</span>
+                  <input type="month" value={historyMonth} onChange={(e) => setHistoryMonth(e.target.value)} />
+                </label>
+              )}
+              {historyMode === 'tahun' && (
+                <label className="admin-field">
+                  <span>Tahun</span>
+                  <input type="number" min="2000" max="2100" value={historyYear} onChange={(e) => setHistoryYear(e.target.value)} placeholder="2026" />
+                </label>
+              )}
+              {historyMode === 'rentang' && (
+                <>
+                  <label className="admin-field">
+                    <span>Dari tanggal</span>
+                    <input type="date" value={historyFrom} onChange={(e) => setHistoryFrom(e.target.value)} />
+                  </label>
+                  <label className="admin-field">
+                    <span>Sampai tanggal</span>
+                    <input type="date" value={historyTo} onChange={(e) => setHistoryTo(e.target.value)} />
+                  </label>
+                </>
+              )}
+              <label className="admin-field">
+                <span>Nomor meja (opsional)</span>
+                <input type="number" min="1" value={historyTable} onChange={(e) => setHistoryTable(e.target.value)} placeholder="Semua meja" />
+              </label>
+              <button type="button" onClick={loadAdminHistory}>
+                Muat ulang
+              </button>
+              {history.length > 0 && (
+                <button type="button" className="admin-button--danger" onClick={handleDeleteHistoryRange}>
+                  Hapus history hasil filter ({history.length})
+                </button>
+              )}
+            </div>
+            {historyError && (
+              <p className="admin-alert admin-alert--error" role="alert">
+                {historyError}
+              </p>
+            )}
+            {historyLoading ? (
+              <p className="admin-muted">Memuat history…</p>
+            ) : history.length === 0 ? (
+              <p className="admin-muted">Tidak ada history untuk filter ini.</p>
+            ) : (
+              <ul className="admin-history-list">
+                {history.map((row) => (
+                  <li key={row.payment_id} className="admin-history-row">
+                    <div>
+                      <strong>
+                        {row.bill_code} · Meja {row.table_number} · {formatYen(row.total)}
+                      </strong>
+                      <p className="admin-muted admin-small">
+                        Waktu bayar: {new Date(row.created_at).toLocaleString('id-ID')} · Kasir: {row.cashier || '-'} · Dibayar {formatYen(row.amount_paid)}, kembalian {formatYen(row.change_amount)} · Tax {row.tax_percent}%{row.tax_note ? ` · ${row.tax_note}` : ''}
+                      </p>
+                    </div>
+                    <button type="button" className="admin-button--danger" onClick={() => handleDeleteHistoryItem(row)}>
+                      Hapus
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         )}
       </main>
       <ConfirmDialog

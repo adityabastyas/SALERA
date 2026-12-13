@@ -384,3 +384,40 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Batch C: preview foto menu + history Admin. */
+.admin-photo-preview {
+  max-width: 260px;
+}
+
+.admin-photo-preview .menu-photo {
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+}
+
+.admin-history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+  margin: 12px 0 16px;
+}
+
+.admin-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.admin-history-row {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+}

@@ -73,6 +73,12 @@ func main() {
 		// semua QR meja lama tidak berlaku dan harus dicetak ulang.
 		TableLinkSecret: getEnv("TABLE_QR_SECRET", jwtSecret),
 		CustomerBaseURL: getEnv("CUSTOMER_BASE_URL", getEnv("PUBLIC_BASE_URL", "http://localhost:5173")),
+		// Foto menu hasil upload disimpan di folder ini (tidak masuk Git).
+		UploadDir: getEnv("UPLOAD_DIR", "uploads"),
+	}
+	if err := os.MkdirAll(srv.UploadDir, 0o755); err != nil {
+		logger.Error("gagal menyiapkan folder upload", "error", err)
+		os.Exit(1)
 	}
 	if srv.JWTSecret == "ganti-secret-ini-di-env" {
 		logger.Warn("JWT_SECRET masih default! Isi JWT_SECRET di .env sebelum dipakai beneran.")
@@ -126,6 +132,10 @@ func registerRoutes(mux *http.ServeMux, srv *handlers.Server) {
 	mux.HandleFunc("POST /api/bills/{bill_code}/pay", staff(srv.PayByBillCode))
 	mux.HandleFunc("POST /api/orders/{id}/pay", staff(srv.PayByOrder))
 	mux.HandleFunc("GET /api/history", staff(srv.History))
+	mux.HandleFunc("DELETE /api/history/{id}", adminOnly(srv.DeleteHistoryItem))
+	mux.HandleFunc("DELETE /api/history", adminOnly(srv.DeleteHistoryRange))
+	mux.HandleFunc("POST /api/uploads", adminOnly(srv.UploadPhoto))
+	mux.HandleFunc("GET /uploads/{filename}", srv.ServeUpload)
 	mux.HandleFunc("GET /api/settings", staff(srv.GetSettings))
 	mux.HandleFunc("PUT /api/settings", adminOnly(srv.UpdateSettings))
 	// Pengaturan printer & laci boleh diubah admin dan kasir (lihat
@@ -139,6 +149,7 @@ func registerRoutes(mux *http.ServeMux, srv *handlers.Server) {
 	// Admin saja: kelola meja, menu, pengaturan, dan user.
 	mux.HandleFunc("POST /api/tables", adminOnly(srv.CreateTable))
 	mux.HandleFunc("PATCH /api/tables/{id}", adminOnly(srv.UpdateTable))
+	mux.HandleFunc("DELETE /api/tables/{id}", adminOnly(srv.DeleteTable))
 	mux.HandleFunc("POST /api/menu", adminOnly(srv.CreateMenu))
 	mux.HandleFunc("PUT /api/menu/{id}", adminOnly(srv.UpdateMenu))
 	mux.HandleFunc("DELETE /api/menu/{id}", adminOnly(srv.DeleteMenu))
