@@ -24,6 +24,7 @@ import {
   updateMenu,
   updatePrinterSettings,
   updateSettings,
+  unlockTable,
   updateTable,
   uploadMenuPhoto,
   updateUser,
@@ -348,6 +349,29 @@ export default function AdminPage() {
           })
           await loadAdminHistory()
           setNotice(`${result.deleted || 0} history dihapus.`)
+        } catch (err) {
+          showError(err)
+        }
+      },
+    })
+  }
+
+  // Buka kunci meja yang sudah Selesai: meja bisa menerima pesanan lagi
+  // (pelanggan salah tekan Selesai). Kasir juga bisa melakukan ini dari
+  // halaman kasir; admin punya kendali penuh, jadi ada di sini juga.
+  async function handleUnlockTable(table) {
+    setConfirmDialog({
+      title: `Buka kunci ${table.name}?`,
+      message: 'Meja ini akan bisa menerima pesanan lagi. Lakukan ini hanya kalau pelanggan salah tekan Selesai dan memang masih mau memesan.',
+      confirmLabel: 'Buka kunci',
+      danger: false,
+      run: async () => {
+        setActionError('')
+        setNotice('')
+        try {
+          await unlockTable(table.id)
+          setTables(await getTables(true))
+          setNotice(`Kunci ${table.name} dibuka; meja bisa menerima pesanan lagi.`)
         } catch (err) {
           showError(err)
         }
@@ -1113,6 +1137,11 @@ export default function AdminPage() {
                           {editingTableId !== table.id && (
                             <button type="button" onClick={() => startEditTable(table)}>
                               Ubah nama
+                            </button>
+                          )}
+                          {table.finished && (
+                            <button type="button" onClick={() => handleUnlockTable(table)}>
+                              Buka kunci meja (sudah selesai)
                             </button>
                           )}
                           <button type="button" onClick={() => handleToggleTable(table)} disabled={savingTableEdit}>

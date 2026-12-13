@@ -81,6 +81,16 @@ export function getTableOrders(tableId, tableKey) {
   )
 }
 
+// Selesai & Bayar di Kasir (publik, dengan table_key): mengunci meja di
+// server supaya pesanan baru ditolak sampai kasir melunasi atau membuka
+// kunci. Tanpa panggilan ini, link lama di HP masih bisa dipakai pesan.
+export function finishTable(tableId, tableKey) {
+  return request(`/api/tables/${tableId}/finish`, {
+    method: 'POST',
+    body: JSON.stringify({ table_key: tableKey }),
+  })
+}
+
 // Buat pesanan pelanggan (POST /api/orders, publik, tanpa login).
 // items: [{ menu_id, qty, note, variant_option_ids }]
 // tableKey adalah kode rahasia dari QR meja; backend menolak pesanan
@@ -257,6 +267,12 @@ export function updateTable(id, patch) {
     method: 'PATCH',
     body: JSON.stringify(patch),
   })
+}
+
+// Buka kunci meja yang sudah Selesai (kasir/admin): meja bisa menerima
+// pesanan lagi. Dipakai kalau pelanggan salah tekan Selesai.
+export function unlockTable(id) {
+  return staffRequest(`/api/tables/${id}/unlock`, { method: 'POST', body: '{}' })
 }
 
 // Hapus permanen meja — admin saja. Backend menolak (409) meja yang

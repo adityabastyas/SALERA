@@ -151,6 +151,7 @@ func orderErr(err error) (int, string) {
 		return http.StatusNotFound, msg
 	case strings.Contains(msg, "stok"), strings.Contains(msg, "menu tidak"),
 		strings.Contains(msg, "tidak aktif"), strings.Contains(msg, "dinonaktifkan"),
+		strings.Contains(msg, "sudah selesai"),
 		strings.Contains(msg, "varian"),
 		strings.Contains(msg, "item kosong"), strings.Contains(msg, "qty"):
 		return http.StatusBadRequest, msg
@@ -199,14 +200,20 @@ func (s *Server) createOrderOnce(body createOrderInput, source string, sendToKit
 	// 1. Meja harus ada dan aktif. Meja yang dinonaktifkan admin tidak
 	// bisa menerima pesanan baru, walau QR lamanya masih tersimpan.
 	var tableNumber int
-	var tableActive int
-	if err := tx.QueryRow("SELECT number, is_active FROM tables WHERE id = ?", body.TableID).Scan(&tableNumber, &tableActive); err == sql.ErrNoRows {
+	var tableActive, tableFinished int
+	if err := tx.QueryRow("SELECT number, is_active, finished FROM tables WHERE id = ?", body.TableID).Scan(&tableNumber, &tableActive, &tableFinished); err == sql.ErrNoRows {
 		return nil, fmt.Errorf("meja tidak ditemukan")
 	} else if err != nil {
 		return nil, err
 	}
 	if tableActive != 1 {
 		return nil, fmt.Errorf("meja sudah dinonaktifkan, pilih meja aktif")
+	}
+	// Meja yang sudah Selesai dikunci untuk pesanan pelanggan sampai
+	// kasir melunasi atau membuka kuncinya. Pesanan manual kasir tetap
+	// boleh masuk (staf yang mengoreksi), dan pesanan itu membuka kunci.
+	if tableFinished == 1 && source == "customer" {
+		return nil, fmt.Errorf("meja sudah selesai, bayar di kasir dulu untuk memesan lagi")
 	}
 
 	// 2. Nomor bill: SLR-<nomor meja>-<urutan pesanan meja itu, 3 digit>.
@@ -329,8 +336,9 @@ func (s *Server) createOrderOnce(body createOrderInput, source string, sendToKit
 		}
 	}
 
-	// 5. Meja jadi terisi.
-	if _, err := tx.Exec("UPDATE tables SET status = 'terisi' WHERE id = ?", body.TableID); err != nil {
+	// 5. Meja jadi terisi; pesanan yang lolos sampai sini (termasuk pesanan
+	// manual kasir) membuka kunci Selesai kalau meja itu sempat terkunci.
+	if _, err := tx.Exec("UPDATE tables SET status = 'terisi', finished = 0 WHERE id = ?", body.TableID); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -604,7 +612,7 @@ func (s *Server) CancelOrder(w http.ResponseWriter, r *http.Request) {
 	var active int
 	_ = tx.QueryRow("SELECT COUNT(*) FROM orders WHERE table_id = ? AND status IN ('baru','dimasak','siap')", tableID).Scan(&active)
 	if active == 0 {
-		_, _ = tx.Exec("UPDATE tables SET status = 'kosong' WHERE id = ?", tableID)
+		_, _ = tx.Exec("UPDATE tables SET status = 'kosong', finished = 0 WHERE id = ?", tableID)
 	}
 	if err := tx.Commit(); err != nil {
 		writeError(w, http.StatusInternalServerError, "gagal membatalkan")

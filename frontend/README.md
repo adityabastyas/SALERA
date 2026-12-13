@@ -149,15 +149,26 @@ untuk menu contoh yang belum punya foto upload.
   supaya 2 kolom selalu pas dan halaman tidak bisa digeser ke kanan;
   hanya pil kategori yang boleh digeser mendatar.
 - Tombol **Selesai & Bayar di Kasir** di bagian Tagihan (sidebar dan tab
-  Tagihan di sheet HP) menghapus keranjang + riwayat pesanan HANYA di HP
-  itu, lewat popup konfirmasi Salera; backend/kasir/Admin tidak disentuh.
+  Tagihan di sheet HP) mengunci meja di server lewat `POST
+  /api/tables/{id}/finish`, lalu menghapus keranjang + riwayat pesanan
+  HANYA di HP itu dan menampilkan halaman "Terima kasih sudah makan di
+  Salera" menggantikan menu; link lama tidak bisa dipakai pesan lagi
+  sampai kasir melunasi atau membuka kunci meja (tombol Buka kunci meja
+  ada di kasir dan Admin). Tagihan di kasir dan history Admin tetap utuh.
+  HP yang baru scan QR saat meja sudah terisi dan bertagihan melihat
+  gerbang peringatan dulu ("Meja ini sedang ada pesanan berjalan") dan
+  harus menekan "Ya, saya satu meja dengan mereka" sebelum melihat menu.
   Pesanan yang sudah lunas di kasir tidak lagi dihitung di total yang
   belum dibayar dan tampil dicoret dengan keterangan sudah dibayar.
   Setelah checkout, tampil popup Salera "Pesanan terkirim" (kode tagihan,
   total, dan bayar di kasir); sheet TIDAK langsung pindah ke tab Tagihan,
   supaya pelanggan yang masih mau pesan lagi tidak salah tekan tombol
   Selesai & Bayar di Kasir. Dari popup, pelanggan memilih Lanjut Pesan
-  atau Lihat Tagihan.
+  (sheet tertutup, langsung kembali ke daftar menu) atau Lihat Tagihan.
+  Sidebar laptop nempel dengan tinggi maksimal layar dan bisa di-scroll
+  sendiri, dan daftar keranjang/tagihan dibatasi tingginya, supaya total
+  dan tombol Selesai & Bayar di Kasir cepat terlihat tanpa scroll halaman
+  sampai bawah.
 - Di HP/tablet (≤900px), keranjang hanya lewat sheet: tombol Keranjang
   di kanan atas header yang selalu terlihat, atau bar bawah, membuka
   panel keranjang dengan tombol Checkout di dalamnya, jadi checkout

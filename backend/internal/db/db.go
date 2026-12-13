@@ -62,6 +62,13 @@ func EnsureUsersActiveColumn(conn *sql.DB, alterSQL string) error {
 	return ensureColumn(conn, "users", "is_active", alterSQL)
 }
 
+// EnsureTablesFinishedColumn menjalankan migrasi 004 (kolom finished di
+// tabel tables) hanya kalau kolom itu belum ada, dengan alasan yang sama
+// seperti migrasi 002/003.
+func EnsureTablesFinishedColumn(conn *sql.DB, alterSQL string) error {
+	return ensureColumn(conn, "tables", "finished", alterSQL)
+}
+
 // EnsureTablesActiveColumn menjalankan migrasi 003 (kolom is_active di
 // tabel tables) hanya kalau kolom itu belum ada. Alasannya sama seperti
 // migrasi 002: meja dinonaktifkan, bukan dihapus, supaya history tetap utuh.

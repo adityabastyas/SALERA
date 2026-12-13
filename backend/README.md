@@ -207,7 +207,9 @@ Header untuk endpoint staf: `Authorization: Bearer <token>`
 | `PATCH /api/users/{id}/password` | Admin | Reset password user lain `{password}` |
 | `GET /api/me` | Staf | User dari token |
 | `GET /api/tables` | Publik | Daftar meja aktif + URL QR (`?all=1` untuk admin: termasuk nonaktif) |
-| `GET /api/tables/verify?table=N&key=K` | Publik | Periksa link QR meja; 404 kalau kode tidak cocok atau meja nonaktif |
+| `GET /api/tables/verify?table=N&key=K` | Publik | Periksa link QR meja; 404 kalau kode tidak cocok atau meja nonaktif; jawaban membawa `finished` (meja sudah Selesai/terkunci) dan `has_unpaid` (masih ada tagihan berjalan) |
+| `POST /api/tables/{id}/finish` | Publik + `table_key` | Kunci meja setelah Selesai & Bayar di Kasir; pesanan pelanggan baru ditolak sampai lunas/dibuka kunci; ditolak kalau tidak ada pesanan belum lunas |
+| `POST /api/tables/{id}/unlock` | Staf (kasir/admin) | Buka kunci meja yang sudah Selesai (salah tekan); pembayaran dan pembatalan semua pesanan juga membuka kunci otomatis |
 | `POST /api/tables` | Admin | Tambah meja `{number, name?}` |
 | `PATCH /api/tables/{id}` | Admin | Ubah nama / aktif-nonaktif `{name?, is_active?}`; nonaktifkan diblokir kalau masih ada tagihan belum lunas |
 | `DELETE /api/tables/{id}` | Admin | Hapus permanen, hanya meja tanpa pesanan/history; meja dengan history ditolak 409 |
@@ -220,7 +222,7 @@ Header untuk endpoint staf: `Authorization: Bearer <token>`
 | `PUT /api/menu/{id}` | Admin | Ubah menu |
 | `DELETE /api/menu/{id}` | Admin | Nonaktifkan menu (soft delete) |
 | `PATCH /api/menu/{id}/stock` | Admin | Ubah stok `{stock}` |
-| `POST /api/orders` | Publik | Buat pesanan pelanggan (tanpa login) |
+| `POST /api/orders` | Publik | Buat pesanan pelanggan (tanpa login); ditolak kalau meja sudah Selesai/terkunci |
 | `POST /api/orders/manual` | Kasir | Pesanan manual `{table_id, items, send_to_kitchen}` |
 | `GET /api/orders?status=&table_id=` | Staf | Daftar pesanan aktif (default) |
 | `GET /api/orders/{id}` | Staf | Satu pesanan lengkap |

@@ -19,6 +19,8 @@ type Table struct {
 	Status    string `json:"status"`     // kosong | terisi
 	IsActive  bool   `json:"is_active"`  // false = dinonaktifkan admin, QR/pesanan ditolak
 	HasOrders bool   `json:"has_orders"` // true = pernah ada pesanan/history, hapus permanen diblokir
+	Finished  bool   `json:"finished"`   // true = pelanggan sudah Selesai, pesanan baru ditolak sampai lunas/dibuka kunci
+	HasUnpaid bool   `json:"has_unpaid"` // true = meja masih punya pesanan belum lunas (untuk gerbang peringatan HP baru)
 }
 
 type Category struct {
@@ -58,8 +60,9 @@ type MenuItem struct {
 // Default hanya meja aktif. ?all=1 menampilkan juga meja nonaktif
 // (untuk Admin, supaya bisa diaktifkan lagi), seperti menu.
 func (s *Server) ListTables(w http.ResponseWriter, r *http.Request) {
-	query := `SELECT id, number, name, status, is_active,
-		EXISTS(SELECT 1 FROM orders WHERE table_id = tables.id) FROM tables`
+	query := `SELECT id, number, name, status, is_active, finished,
+		EXISTS(SELECT 1 FROM orders WHERE table_id = tables.id),
+		EXISTS(SELECT 1 FROM orders WHERE table_id = tables.id AND status IN ('baru','dimasak','siap')) FROM tables`
 	if r.URL.Query().Get("all") != "1" {
 		query += " WHERE is_active = 1"
 	}
@@ -73,13 +76,15 @@ func (s *Server) ListTables(w http.ResponseWriter, r *http.Request) {
 	tables := []Table{}
 	for rows.Next() {
 		var t Table
-		var active, hasOrders int
-		if err := rows.Scan(&t.ID, &t.Number, &t.Name, &t.Status, &active, &hasOrders); err != nil {
+		var active, finished, hasOrders, hasUnpaid int
+		if err := rows.Scan(&t.ID, &t.Number, &t.Name, &t.Status, &active, &finished, &hasOrders, &hasUnpaid); err != nil {
 			writeError(w, http.StatusInternalServerError, "gagal membaca meja")
 			return
 		}
 		t.IsActive = active == 1
+		t.Finished = finished == 1
 		t.HasOrders = hasOrders == 1
+		t.HasUnpaid = hasUnpaid == 1
 		t.QRCode = s.customerURL(t.Number)
 		tables = append(tables, t)
 	}
@@ -98,9 +103,11 @@ func (s *Server) VerifyTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var t Table
-	var active int
-	if err := s.DB.QueryRow("SELECT id, number, name, status, is_active FROM tables WHERE number = ?", number).
-		Scan(&t.ID, &t.Number, &t.Name, &t.Status, &active); err == sql.ErrNoRows {
+	var active, finished, hasUnpaid int
+	if err := s.DB.QueryRow(`SELECT id, number, name, status, is_active, finished,
+		EXISTS(SELECT 1 FROM orders WHERE table_id = tables.id AND status IN ('baru','dimasak','siap'))
+		FROM tables WHERE number = ?`, number).
+		Scan(&t.ID, &t.Number, &t.Name, &t.Status, &active, &finished, &hasUnpaid); err == sql.ErrNoRows {
 		writeError(w, http.StatusNotFound, "meja tidak ditemukan")
 		return
 	} else if err != nil {
@@ -108,12 +115,73 @@ func (s *Server) VerifyTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t.IsActive = active == 1
+	t.Finished = finished == 1
+	t.HasUnpaid = hasUnpaid == 1
 	if !t.IsActive {
 		writeError(w, http.StatusNotFound, "meja sudah dinonaktifkan")
 		return
 	}
 	t.QRCode = s.customerURL(t.Number)
 	writeJSON(w, http.StatusOK, t)
+}
+
+// POST /api/tables/{id}/finish — PUBLIK (pelanggan, dengan table_key dari
+// QR meja). Pelanggan menekan "Selesai & Bayar di Kasir": meja dikunci
+// (finished=1) supaya pesanan baru ditolak sampai kasir melunasi
+// tagihannya atau membuka kunci. Hanya mengunci kalau meja itu memang
+// masih punya pesanan belum lunas; kalau tidak ada, tidak ada yang
+// perlu dikunci dan meja tetap bisa dipesan tamu berikutnya.
+func (s *Server) FinishTable(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id meja tidak valid")
+		return
+	}
+	var body struct {
+		TableKey string `json:"table_key"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.checkTableKey(id, body.TableKey); err != nil {
+		status, msg := orderErr(err)
+		writeError(w, status, msg)
+		return
+	}
+	var unpaid int
+	if err := s.DB.QueryRow(
+		"SELECT COUNT(*) FROM orders WHERE table_id = ? AND status IN ('baru','dimasak','siap')", id,
+	).Scan(&unpaid); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal memeriksa tagihan meja")
+		return
+	}
+	if unpaid == 0 {
+		writeError(w, http.StatusBadRequest, "belum ada pesanan yang perlu diselesaikan di meja ini")
+		return
+	}
+	if _, err := s.DB.Exec("UPDATE tables SET finished = 1 WHERE id = ?", id); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal menyelesaikan meja")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "finished": true})
+}
+
+// POST /api/tables/{id}/unlock — kasir/admin. Membuka kunci meja yang
+// sudah Selesai (mis. pelanggan salah tekan), supaya meja itu bisa
+// menerima pesanan lagi. Pembayaran di kasir juga membuka kunci ini
+// secara otomatis, begitu juga pembatalan semua pesanan di meja itu.
+func (s *Server) UnlockTable(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id meja tidak valid")
+		return
+	}
+	if _, err := s.DB.Exec("UPDATE tables SET finished = 0 WHERE id = ?", id); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membuka kunci meja")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "finished": false})
 }
 
 // POST /api/tables — admin. Body: {number, name?}.
@@ -171,9 +239,9 @@ func (s *Server) UpdateTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var current Table
-	var active int
-	if err := s.DB.QueryRow("SELECT id, number, name, status, is_active FROM tables WHERE id = ?", id).
-		Scan(&current.ID, &current.Number, &current.Name, &current.Status, &active); err == sql.ErrNoRows {
+	var active, finished int
+	if err := s.DB.QueryRow("SELECT id, number, name, status, is_active, finished FROM tables WHERE id = ?", id).
+		Scan(&current.ID, &current.Number, &current.Name, &current.Status, &active, &finished); err == sql.ErrNoRows {
 		writeError(w, http.StatusNotFound, "meja tidak ditemukan")
 		return
 	} else if err != nil {
@@ -181,6 +249,7 @@ func (s *Server) UpdateTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	current.IsActive = active == 1
+	current.Finished = finished == 1
 	current.QRCode = s.customerURL(current.Number)
 
 	if body.Name != nil {

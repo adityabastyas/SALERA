@@ -17,6 +17,7 @@ import {
   loginStaff,
   payBillByCode,
   staffEventsUrl,
+  unlockTable,
   updatePrinterSettings,
 } from '../../api/client.js'
 import './CashierPage.css'
@@ -106,6 +107,8 @@ export default function CashierPage() {
   const [paying, setPaying] = useState(false)
   const [payError, setPayError] = useState('')
   const [payConfirm, setPayConfirm] = useState(false)
+  const [unlockConfirm, setUnlockConfirm] = useState(false)
+  const [unlocking, setUnlocking] = useState(false)
   const [lastPayment, setLastPayment] = useState(null)
 
   // Saklar printer & laci (boleh diubah kasir dan admin). Draft diisi
@@ -292,6 +295,21 @@ export default function CashierPage() {
     if (!selectedBill) return false
     return taxEnabled !== selectedBill.tax_enabled || taxPercent !== selectedBill.tax_percent
   }, [selectedBill, taxEnabled, taxPercent])
+
+  async function confirmUnlock() {
+    if (!selectedBill || unlocking) return
+    setUnlocking(true)
+    try {
+      await unlockTable(selectedBill.table_id)
+      setSelectedBill({ ...selectedBill, finished: false })
+      setUnlockConfirm(false)
+      await loadData()
+    } catch (err) {
+      if (!handleAuthError(err)) setLoadError(err.message)
+    } finally {
+      setUnlocking(false)
+    }
+  }
 
   function openBill(bill) {
     setSelectedBill(bill)
@@ -796,6 +814,7 @@ export default function CashierPage() {
                         <strong>Meja {bill.table_number}</strong>
                         <span className="cashier-muted cashier-small">
                           {bill.bill_code} · {(bill.orders || []).length} pesanan
+                          {bill.finished ? ' · Sudah selesai' : ''}
                         </span>
                       </span>
                       <strong>{formatYen(bill.total)}</strong>
@@ -833,6 +852,24 @@ export default function CashierPage() {
                     <strong>Meja {selectedBill.table_number}</strong> ·{' '}
                     {selectedBill.bill_code}
                   </p>
+                  {selectedBill.finished && (
+                    <>
+                      <p className="cashier-alert cashier-alert--warning" role="status">
+                        Pelanggan meja ini sudah menekan Selesai &amp; Bayar
+                        di Kasir: meja terkunci dan tidak bisa menerima
+                        pesanan baru sampai tagihan ini lunas. Kalau
+                        pelanggan salah tekan dan masih mau pesan, buka
+                        kuncinya di bawah ini.
+                      </p>
+                      <button
+                        type="button"
+                        className="cashier-refresh-button"
+                        onClick={() => setUnlockConfirm(true)}
+                      >
+                        Buka kunci meja
+                      </button>
+                    </>
+                  )}
                   <ul className="cashier-bill-items">
                     {(selectedBill.orders || []).map((order) => (
                       <li key={order.id} className="cashier-bill-order">
@@ -1364,6 +1401,19 @@ export default function CashierPage() {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={unlockConfirm && !!selectedBill}
+        title="Buka kunci meja?"
+        message={
+          selectedBill
+            ? `Meja ${selectedBill.table_number} akan bisa menerima pesanan lagi. Lakukan ini hanya kalau pelanggan salah tekan Selesai dan memang masih mau memesan.`
+            : ''
+        }
+        confirmLabel="Buka kunci"
+        busy={unlocking}
+        onConfirm={confirmUnlock}
+        onCancel={() => setUnlockConfirm(false)}
+      />
       <ConfirmDialog
         open={payConfirm && !!selectedBill && !!payPreview}
         title="Bayar tagihan?"

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { createOrder, formatYen, getCategories, getMenu, getTableOrders, verifyTable } from '../../api/client.js'
+import { createOrder, finishTable, formatYen, getCategories, getMenu, getTableOrders, verifyTable } from '../../api/client.js'
 import MenuPhoto from '../../components/MenuPhoto.jsx'
 import NotFoundPage from '../../components/NotFoundPage.jsx'
 import ConfirmDialog from '../../components/ConfirmDialog.jsx'
@@ -106,7 +106,18 @@ export default function CustomerPage() {
   // setelah riwayat HP ini dihapus. Hanya state lokal HP ini; backend,
   // kasir, dan Admin tidak disentuh sama sekali.
   const [showFinishDialog, setShowFinishDialog] = useState(false)
-  const [finishedNotice, setFinishedNotice] = useState(false)
+  const [finishError, setFinishError] = useState('')
+  // Halaman terima kasih setelah Selesai: menu hilang, link di tab ini
+  // tidak bisa dipakai pesan lagi tanpa scan ulang. Server yang menjadi
+  // sumber kebenaran: loadData mengisi state ini dari flag finished
+  // backend, supaya tamu baru di tab yang sama tidak ikut terkunci
+  // setelah meja dibayar dan dibuka lagi.
+  const [finishedPage, setFinishedPage] = useState(false)
+  // Gerbang peringatan untuk HP baru di meja yang sedang terisi:
+  // HP yang belum pernah pesan di meja ini dan belum menekan "satu
+  // meja" harus melewati peringatan dulu sebelum melihat menu.
+  const [showJoinGate, setShowJoinGate] = useState(false)
+  const [joinWrong, setJoinWrong] = useState(false)
   // Popup "Pesanan terkirim" setelah checkout: ditampilkan sebagai popup,
   // BUKAN dengan memindahkan sheet ke tab Tagihan. Tujuannya supaya
   // pelanggan tidak langsung berhadapan dengan tombol Selesai & Bayar
@@ -157,6 +168,27 @@ export default function CustomerPage() {
       const tableData = await verifyTable(tableNumber, tableKey)
       setVerifiedTable(tableData)
       setLinkState('valid')
+      if (tableData.finished) {
+        // Meja sudah Selesai (oleh HP ini atau HP lain semeja): tampilkan
+        // halaman terima kasih, bukan menu. Berlaku juga untuk link lama
+        // yang dibuka lagi setelah tamu pergi.
+        sessionStorage.setItem(storageKey('finished'), '1')
+        setFinishedPage(true)
+      } else {
+        // Meja sudah dibayar/dibuka lagi: kunci lokal lama tidak berlaku.
+        sessionStorage.removeItem(storageKey('finished'))
+        setFinishedPage(false)
+        let myOrders = []
+        try {
+          myOrders = JSON.parse(sessionStorage.getItem(storageKey('orders'))) || []
+        } catch {
+          myOrders = []
+        }
+        const joined = sessionStorage.getItem(storageKey('joined')) === '1'
+        if (tableData.has_unpaid && myOrders.length === 0 && !joined) {
+          setShowJoinGate(true)
+        }
+      }
       const [categoriesData, menuData] = await Promise.all([getCategories(), getMenu()])
       setCategories(categoriesData)
       setMenu(menuData)
@@ -257,16 +289,34 @@ export default function CustomerPage() {
     [placedOrders],
   )
 
-  // Selesai & Bayar di Kasir: hapus keranjang + riwayat pesanan HANYA
-  // di HP ini (state + sessionStorage meja ini). Tagihan di kasir dan
-  // history di Admin tetap utuh; pembayaran tetap dilakukan di kasir.
-  function finishOrdering() {
+  // Selesai & Bayar di Kasir: kunci meja di SERVER dulu (meja tidak
+  // bisa menerima pesanan baru sampai kasir melunasi atau membuka
+  // kunci), baru hapus keranjang + riwayat pesanan HANYA di HP ini.
+  // Tagihan di kasir dan history di Admin tetap utuh; pembayaran tetap
+  // dilakukan di kasir. Kalau kunci server gagal, jangan hapus apa-apa
+  // dan tampilkan errornya, supaya meja tidak dikira sudah selesai.
+  async function finishOrdering() {
+    setShowFinishDialog(false)
+    setFinishError('')
+    try {
+      await finishTable(table.id, tableKey)
+    } catch (err) {
+      setFinishError(err.message || 'Gagal menyelesaikan meja, coba lagi.')
+      return
+    }
     setCart([])
     setPlacedOrders([])
     setLastSuccess(null)
-    setFinishedNotice(true)
-    setShowFinishDialog(false)
-    setSheetTab('bill')
+    sessionStorage.setItem(storageKey('finished'), '1')
+    setFinishedPage(true)
+    setCartSheetOpen(false)
+  }
+
+  // Gerbang peringatan: HP ini satu meja dengan yang sedang memesan.
+  function confirmJoinTable() {
+    sessionStorage.setItem(storageKey('joined'), '1')
+    setJoinWrong(false)
+    setShowJoinGate(false)
   }
 
   function openModal(item) {
@@ -390,7 +440,8 @@ export default function CustomerPage() {
       setPlacedOrders((prev) => [...prev, order])
       setCart([])
       setLastSuccess(order)
-      setFinishedNotice(false)
+      setFinishError('')
+      sessionStorage.setItem(storageKey('joined'), '1')
       // Sengaja TIDAK pindah ke tab Tagihan: pelanggan yang masih mau
       // pesan lagi tidak boleh langsung berhadapan dengan tombol
       // Selesai & Bayar di Kasir (rawan salah tekan). Popup di bawah
@@ -501,11 +552,9 @@ export default function CustomerPage() {
   // di sidebar (layar besar) dan tab Tagihan di sheet HP.
   const billBody = (
     <>
-      {finishedNotice && placedOrders.length === 0 && (
-        <p className="alert alert--success" role="status">
-          Terima kasih! Pesananmu sudah selesai. Silakan bayar di kasir
-          dengan menyebutkan nomor mejamu. Riwayat di HP ini sudah dihapus;
-          tagihan di kasir tetap tersimpan.
+      {finishError && (
+        <p className="alert alert--error" role="alert">
+          {finishError}
         </p>
       )}
       {paidCount > 0 && (
@@ -619,12 +668,42 @@ export default function CustomerPage() {
     return <NotFoundPage />
   }
 
+  // Meja sudah Selesai: halaman terima kasih menggantikan seluruh menu.
+  // Tidak ada keranjang, tidak ada tombol pesan, dan tombol Back tidak
+  // mengembalikan menu karena halaman ini tidak menambah riwayat baru;
+  // memesan lagi harus scan QR di meja (dan server menolak pesanan
+  // sampai kasir melunasi atau membuka kunci meja).
+  if (!loading && !loadError && linkState === 'valid' && finishedPage && table) {
+    return (
+      <div className="customer-page">
+        <header className="topbar">
+          <div className="topbar-inner">
+            <span className="brand">Salera</span>
+          </div>
+        </header>
+        <main className="customer-main">
+          <section className="table-picker finished-page">
+            <h2>Terima kasih sudah makan di Salera</h2>
+            <p>
+              Pesanan di Meja {table.number} sudah selesai. Silakan bayar di
+              kasir dengan menyebutkan nomor mejamu. Riwayat pesanan di HP
+              ini sudah dihapus; tagihan di kasir tetap tersimpan.
+            </p>
+            <p className="muted">
+              Untuk memesan lagi, scan QR yang ada di meja.
+            </p>
+          </section>
+        </main>
+      </div>
+    )
+  }
+
   return (
     <div className="customer-page">
       <header className="topbar">
         <div className="topbar-inner">
           <span className="brand">Salera</span>
-          {table && (
+          {table && !showJoinGate && (
             <div className="cart-top-actions">
               <button
                 type="button"
@@ -677,7 +756,44 @@ export default function CustomerPage() {
           </section>
         )}
 
-        {!loading && !loadError && table && (
+        {!loading && !loadError && table && showJoinGate && (
+          <section className="table-picker join-gate">
+            {joinWrong ? (
+              <>
+                <h2>Scan QR di mejamu</h2>
+                <p>
+                  Kamu mungkin membuka QR meja lain. Kembali ke mejamu dan
+                  scan QR yang ada di mejamu sendiri untuk memesan.
+                </p>
+                <div className="join-gate-actions">
+                  <button type="button" className="join-gate-confirm" onClick={() => setJoinWrong(false)}>
+                    Kembali
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h2>Meja ini sedang ada pesanan berjalan</h2>
+                <p>
+                  Meja {table.number} sudah terisi dan sedang ada tagihan yang
+                  belum dibayar. Pesanan yang kamu buat akan masuk ke tagihan
+                  yang sama. Lanjutkan hanya kalau kamu memang duduk di meja
+                  ini bersama mereka.
+                </p>
+                <div className="join-gate-actions">
+                  <button type="button" className="join-gate-confirm" onClick={confirmJoinTable}>
+                    Ya, saya satu meja dengan mereka
+                  </button>
+                  <button type="button" className="join-gate-cancel" onClick={() => setJoinWrong(true)}>
+                    Bukan, saya salah meja
+                  </button>
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {!loading && !loadError && table && !showJoinGate && (
           <div className="cust-layout">
             <section className="menu-column">
               <div className="phone-head">
@@ -967,7 +1083,12 @@ export default function CustomerPage() {
           // besar tagihan sudah terlihat di sidebar tanpa membuka sheet.
           if (cartSheetOpen) setSheetTab('bill')
         }}
-        onCancel={() => setOrderSentDialog(null)}
+        onCancel={() => {
+          setOrderSentDialog(null)
+          // Langsung ke daftar menu: sheet ditutup, jadi pelanggan tidak
+          // mampir dulu ke keranjang kosong yang harus ditutup lagi.
+          setCartSheetOpen(false)
+        }}
       />
     </div>
   )

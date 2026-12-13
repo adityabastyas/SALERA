@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS tables (
     qr_code TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'kosong' CHECK (status IN ('kosong', 'terisi')),
     is_active INTEGER NOT NULL DEFAULT 1,
+    finished INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
 

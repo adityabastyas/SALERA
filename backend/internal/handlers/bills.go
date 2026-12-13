@@ -23,14 +23,15 @@ type Bill struct {
 	TaxLabel    string   `json:"tax_label"`
 	TaxAmount   int      `json:"tax_amount"`
 	Total       int      `json:"total"`
+	Finished    bool     `json:"finished"` // true = meja sudah Selesai, terkunci sampai lunas/dibuka kunci
 }
 
 // computeBill menghitung tagihan meja dari order yang belum lunas.
 // Tax dihitung ulang dari settings saat ini, supaya perubahan Tax oleh admin
 // langsung tercermin sebelum pembayaran. Override kasir diterapkan di PayBill.
 func (s *Server) computeBill(tableID int64) (*Bill, error) {
-	var tableNumber int
-	if err := s.DB.QueryRow("SELECT number FROM tables WHERE id = ?", tableID).Scan(&tableNumber); err != nil {
+	var tableNumber, finished int
+	if err := s.DB.QueryRow("SELECT number, finished FROM tables WHERE id = ?", tableID).Scan(&tableNumber, &finished); err != nil {
 		return nil, err
 	}
 	rows, err := s.DB.Query(
@@ -46,7 +47,7 @@ func (s *Server) computeBill(tableID int64) (*Bill, error) {
 		}
 	}
 	rows.Close()
-	bill := &Bill{TableID: tableID, TableNumber: tableNumber, Orders: []*Order{}}
+	bill := &Bill{TableID: tableID, TableNumber: tableNumber, Orders: []*Order{}, Finished: finished == 1}
 	for _, id := range ids {
 		o, err := s.getOrder(id)
 		if err != nil {
@@ -224,7 +225,7 @@ func (s *Server) PayBill(w http.ResponseWriter, r *http.Request, tableID int64) 
 	for _, o := range bill.Orders {
 		_, _ = tx.Exec("UPDATE orders SET status = 'lunas', paid_at = ? WHERE id = ?", now, o.ID)
 	}
-	_, _ = tx.Exec("UPDATE tables SET status = 'kosong' WHERE id = ?", tableID)
+	_, _ = tx.Exec("UPDATE tables SET status = 'kosong', finished = 0 WHERE id = ?", tableID)
 	if err := tx.Commit(); err != nil {
 		writeError(w, http.StatusInternalServerError, "gagal menyimpan pembayaran")
 		return

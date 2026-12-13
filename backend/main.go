@@ -32,6 +32,9 @@ var usersActiveSQL string
 //go:embed migrations/003_tables_is_active.sql
 var tablesActiveSQL string
 
+//go:embed migrations/004_tables_finished.sql
+var tablesFinishedSQL string
+
 func main() {
 	loadEnvFile(".env") // file .env opsional; kalau tidak ada, pakai environment biasa
 
@@ -56,6 +59,10 @@ func main() {
 	}
 	if err := db.EnsureTablesActiveColumn(conn, tablesActiveSQL); err != nil {
 		logger.Error("gagal migrasi kolom is_active meja", "error", err)
+		os.Exit(1)
+	}
+	if err := db.EnsureTablesFinishedColumn(conn, tablesFinishedSQL); err != nil {
+		logger.Error("gagal migrasi kolom finished meja", "error", err)
 		os.Exit(1)
 	}
 	if err := db.Seed(conn); err != nil {
@@ -148,6 +155,8 @@ func registerRoutes(mux *http.ServeMux, srv *handlers.Server) {
 
 	// Admin saja: kelola meja, menu, pengaturan, dan user.
 	mux.HandleFunc("POST /api/tables", adminOnly(srv.CreateTable))
+	mux.HandleFunc("POST /api/tables/{id}/finish", srv.FinishTable)
+	mux.HandleFunc("POST /api/tables/{id}/unlock", staff(srv.UnlockTable))
 	mux.HandleFunc("PATCH /api/tables/{id}", adminOnly(srv.UpdateTable))
 	mux.HandleFunc("DELETE /api/tables/{id}", adminOnly(srv.DeleteTable))
 	mux.HandleFunc("POST /api/menu", adminOnly(srv.CreateMenu))
