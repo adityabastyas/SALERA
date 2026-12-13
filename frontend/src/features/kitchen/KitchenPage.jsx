@@ -14,6 +14,7 @@ import {
 } from '../../api/client.js'
 import { playOrderSound, unlockSound } from '../../api/sound.js'
 import { printKitchenTicket } from '../../api/print.js'
+import { getBridgeStatus } from '../../api/bridge.js'
 import './KitchenPage.css'
 
 // Tampilan dapur: layar staf di dapur, di rute /kitchen.
@@ -83,6 +84,24 @@ export default function KitchenPage() {
   )
   const mutedRef = useRef(muted)
   const [printNotice, setPrintNotice] = useState('')
+  // Status bridge ESC/POS: 'unknown' (belum diperiksa), 'bridge'
+  // (bridge terjangkau + printer terhubung), 'browser' (fallback
+  // cetak browser), 'off' (saklar printer nonaktif di pengaturan).
+  const [printerStatus, setPrinterStatus] = useState('unknown')
+
+  const applyPrintResult = useCallback((result) => {
+    if (!result) return
+    setPrinterStatus(result.method === 'bridge' ? 'bridge' : 'browser')
+  }, [])
+
+  const refreshPrinterStatus = useCallback(async (gatesOn) => {
+    if (!gatesOn) {
+      setPrinterStatus('off')
+      return
+    }
+    const status = await getBridgeStatus()
+    setPrinterStatus(status.reachable && status.printer_connected ? 'bridge' : 'browser')
+  }, [])
 
   const loadData = useCallback(async () => {
     setLoadError('')
@@ -110,7 +129,7 @@ export default function KitchenPage() {
       for (const order of freshOrders) {
         playOrderSound(mutedRef.current)
         if (settingsData.printer_enabled && settingsData.kitchen_printer_enabled) {
-          void printKitchenTicket(order)
+          void printKitchenTicket(order).then(applyPrintResult)
         }
       }
       if (freshIds.length > 0) {
@@ -155,6 +174,15 @@ export default function KitchenPage() {
     source.addEventListener('table_cleared', onEvent)
     return () => source.close()
   }, [auth, loadData])
+
+  // Status bridge diperiksa saat pengaturan dimuat/berubah; kalau
+  // saklar printer nonaktif, statusnya 'off' tanpa memanggil bridge.
+  useEffect(() => {
+    if (!auth || !settings) return
+    void refreshPrinterStatus(
+      Boolean(settings.printer_enabled && settings.kitchen_printer_enabled),
+    )
+  }, [auth, settings, refreshPrinterStatus])
 
   // Jam "menit lalu" diperbarui tiap 30 detik, tanpa memanggil API.
   useEffect(() => {
@@ -206,7 +234,7 @@ export default function KitchenPage() {
       return
     }
     setPrintNotice('')
-    void printKitchenTicket(order)
+    void printKitchenTicket(order, { manual: true }).then(applyPrintResult)
   }
 
   async function handleLogin(event) {
@@ -392,6 +420,18 @@ export default function KitchenPage() {
           <p className="muted small">
             Mode pengiriman: {routingLabel(settings.routing_mode)} · Update
             otomatis saat ada pesanan baru (SSE).
+          </p>
+        )}
+        {settings && (
+          <p className="muted small">
+            Printer:{' '}
+            {printerStatus === 'bridge'
+              ? 'Bridge'
+              : printerStatus === 'off'
+                ? 'nonaktif'
+                : printerStatus === 'browser'
+                  ? 'Browser'
+                  : 'memeriksa…'}
           </p>
         )}
 

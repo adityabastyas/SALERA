@@ -1,0 +1,32 @@
+#!/bin/sh
+# Gradle Wrapper sederhana untuk Salera Bridge.
+#
+# 1) Kalau Gradle sudah terpasang di sistem (PATH), pakai itu.
+# 2) Kalau belum, unduh distribusi Gradle 8.5 (lihat
+#    gradle/wrapper/gradle-wrapper.properties) dengan curl/wget,
+#    lalu jalankan dari hasil unduhan.
+# Jalankan dari folder bridge-android/:  ./gradlew assembleDebug
+set -eu
+
+if command -v gradle >/dev/null 2>&1; then
+  exec gradle "$@"
+fi
+
+DIST_URL="https://services.gradle.org/distributions/gradle-8.5-bin.zip"
+DIST_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}/wrapper/dists/gradle-8.5-bin"
+mkdir -p "$DIST_DIR"
+ZIP="$DIST_DIR/gradle-8.5-bin.zip"
+if [ ! -f "$ZIP" ]; then
+  if command -v curl >/dev/null 2>&1; then
+    curl -L -o "$ZIP" "$DIST_URL"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -O "$ZIP" "$DIST_URL"
+  else
+    echo "gradlew: perlu 'gradle' terpasang, atau curl/wget untuk mengunduh Gradle." >&2
+    exit 1
+  fi
+fi
+if [ ! -x "$DIST_DIR/gradle-8.5/bin/gradle" ]; then
+  (cd "$DIST_DIR" && unzip -q -o "$ZIP")
+fi
+exec "$DIST_DIR/gradle-8.5/bin/gradle" "$@"

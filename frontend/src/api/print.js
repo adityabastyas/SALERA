@@ -5,12 +5,21 @@
 // diuji terpisah di tahap hardware, begitu juga apakah barcode di
 // bawah ini bisa dibaca scanner fisik.
 //
+// Sejak tahap bridge, fungsi printKitchenTicket/printReceipt di bawah
+// MENCOba dulu bridge ESC/POS lokal (APK "Salera Bridge" di tablet
+// yang sama dengan printer, lihat ../bridge-android/PROTOCOL.md) dan
+// jatuh kembali ke template cetak browser di file ini kalau bridge
+// gagal dengan alasan apa pun. Template browser di bawah ini tetap
+// byte-for-byte sebagai fallback dan tidak boleh diubah perilakunya.
+//
 // Barcode di bawah tiket/struk adalah pola batang visual yang dibuat
 // dari kode tagihan (setiap karakter menjadi 5 modul batang), dengan
 // kode tagihannya tertulis di bawah pola. Pola ini belum dijamin bisa
 // dibaca scanner sampai diuji dengan printer dan scanner fisik;
-// kasir tetap bisa mengetik kode tagihan secara manual.
+// kasir tetap bisa mengetik kode tagihan secara manual. Barcode
+// ESC/POS yang sebenarnya (Code128) hanya ada di jalur bridge.
 import { formatYen } from './client.js'
+import { sendPrintJob } from './bridge.js'
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -136,10 +145,10 @@ function enqueuePrint(html) {
   return printQueue
 }
 
-// Tiket dapur: meja, item, total, barcode di tengah bawah + kode
-// tagihan, dan waktu cetak. Waktu pesan (created_at) tidak ditampilkan
+// Tiket dapur lewat cetak browser (fallback kalau bridge gagal).
+// Waktu pesan (created_at) tidak ditampilkan
 // di sini; yang tampil adalah waktu tiket dicetak.
-export function printKitchenTicket(order) {
+function printKitchenTicketViaBrowser(order) {
   const body = `
     <h1>Salera — DAPUR</h1>
     <p class="center"><strong>Meja ${order.table_number}</strong> · ${escapeHtml(order.bill_code)}</p>
@@ -153,12 +162,8 @@ export function printKitchenTicket(order) {
   return enqueuePrint(documentHtml(`Tiket dapur ${order.bill_code}`, body))
 }
 
-// Struk kasir: item, subtotal/Tax/total, dibayar/kembalian, kode
-// tagihan, waktu bayar, waktu cetak, dan ucapan terima kasih.
-// paymentTimeLabel diambil saat pembayaran berhasil, supaya cetak ulang
-// struk nanti tetap menampilkan waktu bayar yang sebenarnya, bukan
-// waktu cetak ulang.
-export function printReceipt(bill, payment, paymentTimeLabel) {
+// Struk kasir lewat cetak browser (fallback kalau bridge gagal).
+export function printReceiptViaBrowser(bill, payment, paymentTimeLabel) {
   const paid = payment.amount_paid ?? payment.amountPaid ?? 0
   const change = payment.change ?? 0
   const body = `
@@ -178,4 +183,176 @@ export function printReceipt(bill, payment, paymentTimeLabel) {
     <p class="center note">Waktu cetak: ${printTimeLabel()}</p>
     <p class="center"><strong>Terima kasih sudah makan di Salera</strong></p>`
   return enqueuePrint(documentHtml(`Struk ${bill.bill_code}`, body))
+}
+
+// ---------------------------------------------------------------------------
+// Jalur bridge ESC/POS (tahap bridge).
+//
+// printKitchenTicket / printReceipt mencoba bridge dulu. Kalau bridge
+// menjawab sukses, cetak browser TIDAK dijalankan (supaya tidak
+// tercetak dua kali). Kalau bridge gagal dengan alasan apa pun
+// (tidak terjangkau, timeout, jawaban non-2xx, role_mismatch,
+// printer_error), fungsi jatuh ke template cetak browser di atas.
+// Kedua fungsi mengembalikan promise {method:'bridge'|'browser',
+// ok:bool, error?}; pemanggil lama yang memakai `void` tetap kompatibel.
+//
+// Idempotensi: cetak otomatis memakai job_id deterministik, jadi kalau
+// pemanggil yang sama mengulang (mis. SSE/polling ganda), bridge
+// menjawab duplicate tanpa mencetak ulang. Cetak manual (tombol
+// "Cetak tiket"/"Cetak struk") memakai job_id unik (sufiks waktu) dan
+// force:true supaya struk/tiket memang tercetak lagi.
+
+function bridgeItems(rawItems) {
+  return (rawItems || []).map((item) => ({
+    qty: Number(item.qty || 0),
+    name: String(item.name ?? ''),
+    variants: (item.variants || [])
+      .map((v) => {
+        if (typeof v === 'string') return v
+        if (v && typeof v === 'object') {
+          if (v.variant && v.option) return `${v.variant}: ${v.option}`
+          return v.option || v.name || ''
+        }
+        return ''
+      })
+      .filter(Boolean),
+    note: item.note ? String(item.note) : '',
+    subtotal: Number(item.subtotal || 0),
+    formatted_subtotal: formatYen(item.subtotal || 0),
+  }))
+}
+
+function bridgeTicketPayload(order, opts) {
+  const manual = Boolean(opts?.manual)
+  const jobId = manual
+    ? `ticket-${order.bill_code}-${order.id}-manual-${Date.now()}`
+    : `ticket-${order.bill_code}-${order.id}`
+  const total = Number(order.total || 0)
+  return {
+    job_id: jobId,
+    kind: 'ticket',
+    expected_role: 'dapur',
+    force: manual,
+    manual,
+    table_number: Number(order.table_number),
+    bill_code: String(order.bill_code),
+    items: bridgeItems(order.items),
+    subtotal: total,
+    tax_label: '',
+    tax_percent: 0,
+    tax_enabled: false,
+    tax_amount: 0,
+    total,
+    amount_paid: 0,
+    change: 0,
+    payment_time_label: '',
+    printed_at_label: printTimeLabel(),
+    note: order.note ? String(order.note) : '',
+    kick_drawer: false,
+    cut: true,
+    formatted_amounts: {
+      subtotal: formatYen(total),
+      tax_amount: formatYen(0),
+      total: formatYen(total),
+      amount_paid: formatYen(0),
+      change: formatYen(0),
+    },
+  }
+}
+
+function bridgeReceiptPayload(bill, payment, paymentTimeLabel, opts) {
+  const manual = Boolean(opts?.manual)
+  const paid = Number(payment.amount_paid ?? payment.amountPaid ?? 0)
+  const change = Number(payment.change ?? 0)
+  const total = Number(payment.total ?? bill.total ?? 0)
+  const subtotal = Number(bill.subtotal || 0)
+  const taxAmount = Number(payment.tax_amount ?? bill.tax_amount ?? 0)
+  // payment_id dari backend stabil untuk satu pembayaran, jadi job_id
+  // otomatis deterministik. Kalau payment_id tidak ada (tidak
+  // diharapkan), pakai sidik total+dibayar sebagai pengganti.
+  const fingerprint =
+    payment.payment_id != null
+      ? String(payment.payment_id)
+      : `${total}-${paid}`
+  const jobId = manual
+    ? `receipt-${bill.bill_code}-${fingerprint}-manual-${Date.now()}`
+    : `receipt-${bill.bill_code}-${fingerprint}`
+  // Laci hanya ditendang pada cetak otomatis, dan hanya kalau pemanggil
+  // tidak melarangnya (kasir meneruskan saklar drawer_enabled lewat
+  // opts.kickDrawer). Cetak ulang manual tidak boleh membuka laci lagi.
+  const kickDrawer =
+    opts?.kickDrawer !== undefined ? Boolean(opts.kickDrawer) : !manual
+  return {
+    job_id: jobId,
+    kind: 'receipt',
+    expected_role: 'kasir',
+    force: manual,
+    manual,
+    table_number: Number(bill.table_number),
+    bill_code: String(bill.bill_code),
+    items: bridgeItems((bill.orders || []).flatMap((o) => o.items || [])),
+    subtotal,
+    tax_label: String(bill.tax_label || 'Tax'),
+    tax_percent: Number(payment.tax_percent ?? bill.tax_percent ?? 0),
+    tax_enabled: Boolean(payment.tax_enabled ?? bill.tax_enabled ?? false),
+    tax_amount: taxAmount,
+    total,
+    amount_paid: paid,
+    change,
+    payment_time_label: String(paymentTimeLabel || printTimeLabel()),
+    printed_at_label: printTimeLabel(),
+    note: (bill.orders || [])
+      .map((o) => o.note)
+      .filter(Boolean)
+      .join('; '),
+    kick_drawer: kickDrawer,
+    cut: true,
+    formatted_amounts: {
+      subtotal: formatYen(subtotal),
+      tax_amount: formatYen(taxAmount),
+      total: formatYen(total),
+      amount_paid: formatYen(paid),
+      change: formatYen(change),
+    },
+  }
+}
+
+async function tryBridgeThenBrowser(payload, browserFallback) {
+  let result
+  try {
+    result = await sendPrintJob(payload)
+  } catch (err) {
+    result = { ok: false, error: String(err?.message || err) }
+  }
+  if (result?.ok) return { method: 'bridge', ok: true }
+  const error = result?.error || 'bridge gagal'
+  try {
+    await browserFallback()
+  } catch {
+    // Cetak browser tidak boleh melempar ke pemanggil: kegagalan
+    // dilaporkan lewat nilai kembalian saja.
+    return { method: 'browser', ok: false, error }
+  }
+  return { method: 'browser', ok: true, error }
+}
+
+// Tiket dapur: coba bridge dulu, fallback ke cetak browser.
+// opts: {manual?: bool} — manual=true untuk tombol "Cetak tiket".
+export function printKitchenTicket(order, opts = {}) {
+  const payload = bridgeTicketPayload(order, opts)
+  return tryBridgeThenBrowser(payload, () => printKitchenTicketViaBrowser(order))
+}
+
+// Struk kasir: coba bridge dulu, fallback ke cetak browser.
+// paymentTimeLabel diambil saat pembayaran berhasil, supaya cetak ulang
+// struk nanti tetap menampilkan waktu bayar yang sebenarnya, bukan
+// waktu cetak ulang.
+// opts: {manual?: bool, kickDrawer?: bool} — manual=true untuk tombol
+// "Cetak struk" (job_id unik, force, tanpa tendang laci kecuali
+// kickDrawer diteruskan true secara eksplisit).
+export function printReceipt(bill, payment, paymentTimeLabel, opts = {}) {
+  const payload = bridgeReceiptPayload(bill, payment, paymentTimeLabel, opts)
+  return tryBridgeThenBrowser(payload, () =>
+    printReceiptViaBrowser(bill, payment, paymentTimeLabel),
+  )
 }

@@ -22,6 +22,7 @@ import {
 } from '../../api/client.js'
 import { playOrderSound, unlockSound } from '../../api/sound.js'
 import { printReceipt } from '../../api/print.js'
+import { getBridgeStatus } from '../../api/bridge.js'
 import './CashierPage.css'
 
 // Tampilan kasir: tablet kasir, di rute /cashier. Harus login dulu
@@ -114,6 +115,23 @@ export default function CashierPage() {
   const [lastPayment, setLastPayment] = useState(null)
   const [lastReceipt, setLastReceipt] = useState(null)
   const [receiptNotice, setReceiptNotice] = useState('')
+  // Status bridge ESC/POS, sama maknanya dengan di KitchenPage:
+  // 'unknown' | 'bridge' | 'browser' | 'off'.
+  const [printerStatus, setPrinterStatus] = useState('unknown')
+
+  const applyPrintResult = useCallback((result) => {
+    if (!result) return
+    setPrinterStatus(result.method === 'bridge' ? 'bridge' : 'browser')
+  }, [])
+
+  const refreshPrinterStatus = useCallback(async (gatesOn) => {
+    if (!gatesOn) {
+      setPrinterStatus('off')
+      return
+    }
+    const status = await getBridgeStatus()
+    setPrinterStatus(status.reachable && status.printer_connected ? 'bridge' : 'browser')
+  }, [])
   // Bunyi: tersimpan per layar di localStorage kasir ini.
   const [muted, setMuted] = useState(
     () => localStorage.getItem('salera:cashier:sound_muted') === '1',
@@ -250,6 +268,14 @@ export default function CashierPage() {
     source.addEventListener('table_cleared', onEvent)
     return () => source.close()
   }, [auth, loadData])
+
+  // Status bridge diperiksa saat pengaturan dimuat/berubah.
+  useEffect(() => {
+    if (!auth || !settings) return
+    void refreshPrinterStatus(
+      Boolean(settings.printer_enabled && settings.cashier_printer_enabled),
+    )
+  }, [auth, settings, refreshPrinterStatus])
 
   useEffect(() => {
     if (auth && tab === 'history') loadHistoryData()
@@ -421,7 +447,9 @@ export default function CashierPage() {
       // sama-sama ON; kalau tidak, kasir tetap bisa mencetak manual
       // dari tombol di panel sukses (yang menghormati saklar yang sama).
       if (settings?.printer_enabled && settings?.cashier_printer_enabled) {
-        void printReceipt(billSnapshot, payment, paymentTimeLabel)
+        void printReceipt(billSnapshot, payment, paymentTimeLabel, {
+          kickDrawer: settings?.drawer_enabled !== false,
+        }).then(applyPrintResult)
       }
       setSelectedBill(null)
       setAmountText('')
@@ -460,7 +488,10 @@ export default function CashierPage() {
       return
     }
     setReceiptNotice('')
-    void printReceipt(lastReceipt.bill, lastReceipt.payment, lastReceipt.paymentTime)
+    void printReceipt(lastReceipt.bill, lastReceipt.payment, lastReceipt.paymentTime, {
+      manual: true,
+      kickDrawer: false,
+    }).then(applyPrintResult)
   }
 
   function handleLoginSubmit(event) {
@@ -788,7 +819,14 @@ export default function CashierPage() {
             hanya tidak ada cetak dan laci tidak terbuka. Pengaturan lengkap
             (mode gabung/pisah, model printer) ada di Admin &gt; Pengaturan.
             Printer kasir: {settings?.cashier_printer_model || 'HS-KH80UL'} ({settings?.cashier_printer_width_mm || 80}mm,{' '}
-            {settings?.cashier_printer_connection || 'usb'}).
+            {settings?.cashier_printer_connection || 'usb'}). Status printer:{' '}
+            {printerStatus === 'bridge'
+              ? 'Bridge'
+              : printerStatus === 'off'
+                ? 'nonaktif'
+                : printerStatus === 'browser'
+                  ? 'Browser'
+                  : 'memeriksa…'}
           </p>
           {printerDraft && (
             <div className="cashier-row-actions">
