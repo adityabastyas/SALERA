@@ -137,11 +137,14 @@ export default function CustomerPage() {
   // mencoba lagi; link yang tidak valid tidak mengubah halaman 404 di sini
   // karena halaman ini sudah lolos pemeriksaan link di awal.
   useEffect(() => {
-    if (linkState !== 'valid' || !table || placedOrders.length === 0) return undefined
+    // Pakai verifiedTable langsung di sini, bukan alias `table` di bawah:
+    // alias itu baru dideklarasi setelah effect ini, dan memakainya di
+    // daftar dependensi akan membuat halaman crash (layar kosong).
+    if (linkState !== 'valid' || !verifiedTable || placedOrders.length === 0) return undefined
     let stopped = false
     async function refreshStatuses() {
       try {
-        const fresh = await getTableOrders(table.id, tableKey)
+        const fresh = await getTableOrders(verifiedTable.id, tableKey)
         if (stopped) return
         const byId = new Map(fresh.map((o) => [o.id, o]))
         setPlacedOrders((prev) => {
@@ -164,7 +167,7 @@ export default function CustomerPage() {
       window.clearInterval(timer)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [linkState, table, placedOrders.length])
+  }, [linkState, verifiedTable, placedOrders.length])
 
   const table = verifiedTable
 
