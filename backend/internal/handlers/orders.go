@@ -426,6 +426,61 @@ func (s *Server) ListOrders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, orders)
 }
 
+// GET /api/tables/{id}/orders?key=K — publik, untuk HP pelanggan.
+// HP pelanggan hanya menyimpan salinan jawaban checkout di sessionStorage,
+// jadi tanpa endpoint ini ia tidak pernah tahu kalau dapur membatalkan
+// pesanannya. Endpoint ini mengembalikan pesanan meja itu (termasuk yang
+// "batal", supaya HP bisa menampilkannya dicoret dan mengeluarkannya dari
+// total), tapi hanya kalau key QR-nya cocok untuk meja itu — sama seperti
+// VerifyTable dan CreateOrder. Dibatasi 50 pesanan terbaru supaya jawaban
+// tetap kecil; polling tiap 20 detik dari satu HP tidak memberatkan backend.
+func (s *Server) ListTableOrders(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id meja tidak valid")
+		return
+	}
+	var number, active int
+	if err := s.DB.QueryRow("SELECT number, is_active FROM tables WHERE id = ?", id).Scan(&number, &active); err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "meja tidak ditemukan")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca meja")
+		return
+	}
+	if active != 1 {
+		writeError(w, http.StatusNotFound, "meja sudah dinonaktifkan")
+		return
+	}
+	if !s.validTableLinkKey(number, r.URL.Query().Get("key")) {
+		writeError(w, http.StatusNotFound, "link meja tidak valid, scan QR di meja")
+		return
+	}
+	rows, err := s.DB.Query(
+		"SELECT id FROM orders WHERE table_id = ? ORDER BY created_at DESC, id DESC LIMIT 50", id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca pesanan")
+		return
+	}
+	var ids []int64
+	for rows.Next() {
+		var oid int64
+		if err := rows.Scan(&oid); err == nil {
+			ids = append(ids, oid)
+		}
+	}
+	rows.Close()
+	// Balikkan supaya urutannya tertua dulu, seperti daftar pesanan staf.
+	orders := []*Order{}
+	for i := len(ids) - 1; i >= 0; i-- {
+		if o, err := s.getOrder(ids[i]); err == nil {
+			o.RoutingMode = s.routingMode()
+			orders = append(orders, o)
+		}
+	}
+	writeJSON(w, http.StatusOK, orders)
+}
+
 // GET /api/orders/{id} — staf.
 func (s *Server) GetOrder(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r, "id")

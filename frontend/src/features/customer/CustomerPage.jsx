@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { createOrder, formatYen, getCategories, getMenu, verifyTable } from '../../api/client.js'
+import { createOrder, formatYen, getCategories, getMenu, getTableOrders, verifyTable } from '../../api/client.js'
 import MenuPhoto from '../../components/MenuPhoto.jsx'
 import NotFoundPage from '../../components/NotFoundPage.jsx'
 import './CustomerPage.css'
@@ -12,12 +12,13 @@ import './CustomerPage.css'
 // keranjang dikosongkan setelah checkout, tapi daftar pesanan di sesi ini
 // (sidebar "Tagihan") tetap ditampilkan sampai pembayaran di kasir.
 //
-// Keterbatasan yang disengaja di Tahap 2/3: backend belum punya endpoint
-// publik untuk membaca tagihan meja (GET /api/tables/{id}/bill hanya untuk
-// staf), jadi tagihan di sini dihitung dari jawaban checkout yang dibuat
-// dari HP ini dan disimpan di sessionStorage. Kalau halaman di-refresh,
-// tagihan sesi ini tetap ada; kalau browser ditutup, kasir tetap bisa
-// membuka tagihannya dari daftar tagihan di tampilan kasir nanti.
+// Keterbatasan yang masih ada: backend tidak punya endpoint publik untuk
+// membaca tagihan meja secara penuh, jadi tagihan di sini dihitung dari
+// jawaban checkout yang dibuat dari HP ini dan disimpan di sessionStorage.
+// Status tiap pesanan (termasuk "batal" dari dapur) diperbarui lewat
+// polling GET /api/tables/{id}/orders?key=K tiap 20 detik, jadi pesanan
+// yang dibatalkan tampil dicoret dengan total 0. Kalau browser ditutup,
+// kasir tetap bisa membuka tagihannya dari tampilan kasir.
 
 function tableNumberFromUrl() {
   const n = Number(new URLSearchParams(window.location.search).get('table'))
@@ -128,6 +129,43 @@ export default function CustomerPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Periksa status pesanan meja ini tiap 20 detik, supaya HP tahu kalau
+  // dapur membatalkan pesanan: pesanan batal ditampilkan dicoret dengan
+  // total 0 dan dikeluarkan dari total tagihan. Polling ringan: satu
+  // request kecil per HP, hanya untuk meja ini, dan hanya kalau sudah
+  // ada pesanan dari HP ini. Gagal sekali dibiarkan, interval berikutnya
+  // mencoba lagi; link yang tidak valid tidak mengubah halaman 404 di sini
+  // karena halaman ini sudah lolos pemeriksaan link di awal.
+  useEffect(() => {
+    if (linkState !== 'valid' || !table || placedOrders.length === 0) return undefined
+    let stopped = false
+    async function refreshStatuses() {
+      try {
+        const fresh = await getTableOrders(table.id, tableKey)
+        if (stopped) return
+        const byId = new Map(fresh.map((o) => [o.id, o]))
+        setPlacedOrders((prev) => {
+          let changed = false
+          const next = prev.map((o) => {
+            const latest = byId.get(o.id)
+            if (!latest || latest.status === o.status) return o
+            changed = true
+            return { ...o, status: latest.status }
+          })
+          return changed ? next : prev
+        })
+      } catch {
+        // Biarkan tagihan lama; interval berikutnya mencoba lagi.
+      }
+    }
+    const timer = window.setInterval(refreshStatuses, 20000)
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkState, table, placedOrders.length])
+
   const table = verifiedTable
 
   const filteredMenu = useMemo(() => {
@@ -147,12 +185,18 @@ export default function CustomerPage() {
     [cart],
   )
   const cartCount = useMemo(() => cart.reduce((sum, line) => sum + line.qty, 0), [cart])
-  const billTotals = useMemo(
-    () => ({
-      subtotal: placedOrders.reduce((sum, o) => sum + (o.subtotal || 0), 0),
-      tax: placedOrders.reduce((sum, o) => sum + (o.tax_amount || 0), 0),
-      total: placedOrders.reduce((sum, o) => sum + (o.total || 0), 0),
-    }),
+  const billTotals = useMemo(() => {
+    // Pesanan yang dibatalkan dapur totalnya 0 dan tidak masuk tagihan:
+    // subtotal/Tax/total-nya dihitung hanya dari pesanan yang belum batal.
+    const active = placedOrders.filter((o) => o.status !== 'batal')
+    return {
+      subtotal: active.reduce((sum, o) => sum + (o.subtotal || 0), 0),
+      tax: active.reduce((sum, o) => sum + (o.tax_amount || 0), 0),
+      total: active.reduce((sum, o) => sum + (o.total || 0), 0),
+    }
+  }, [placedOrders])
+  const cancelledCount = useMemo(
+    () => placedOrders.filter((o) => o.status === 'batal').length,
     [placedOrders],
   )
 
@@ -359,6 +403,12 @@ export default function CustomerPage() {
                     onChange={(e) => setSearch(e.target.value)}
                   />
                 </label>
+              </div>
+
+              {/* Bar kategori nempel di bawah header saat scroll; kotak
+                  pencarian tetap di hero di atas dan ikut hilang saat
+                  scroll, supaya bar nempelnya ramping. */}
+              <div className="category-bar">
                 <div className="category-pills">
                   <button
                     type="button"
@@ -491,11 +541,18 @@ export default function CustomerPage() {
 
               <section className="card">
                 <h2>Tagihan Meja {table.number}</h2>
-                {lastSuccess && (
-                  <p className="alert alert--success" role="status">
-                    Pesanan {lastSuccess.bill_code} terkirim ({routingLabel(lastSuccess.routing_mode)}
-                    ). Totalnya {formatYen(lastSuccess.total)}. Bayar di kasir setelah
-                    selesai makan.
+                {lastSuccess &&
+                  placedOrders.find((o) => o.id === lastSuccess.id)?.status !== 'batal' && (
+                    <p className="alert alert--success" role="status">
+                      Pesanan {lastSuccess.bill_code} terkirim ({routingLabel(lastSuccess.routing_mode)}
+                      ). Totalnya {formatYen(lastSuccess.total)}. Bayar di kasir setelah
+                      selesai makan.
+                    </p>
+                  )}
+                {cancelledCount > 0 && (
+                  <p className="alert alert--error" role="status">
+                    {cancelledCount} pesanan dibatalkan dapur dan tidak ditagih. Stoknya
+                    sudah dikembalikan; pesan lagi kalau masih mau menu itu.
                   </p>
                 )}
                 {placedOrders.length === 0 ? (
@@ -507,19 +564,43 @@ export default function CustomerPage() {
                   <>
                     <ul className="bill-list">
                       {placedOrders.map((order) => (
-                        <li key={order.id} className="bill-order">
+                        <li
+                          key={order.id}
+                          className={
+                            order.status === 'batal'
+                              ? 'bill-order bill-order--cancelled'
+                              : 'bill-order'
+                          }
+                        >
                           <div className="bill-order-head">
-                            <strong>{order.bill_code}</strong>
-                            <span>{formatYen(order.total)}</span>
+                            {order.status === 'batal' ? (
+                              <strong>
+                                <s>{order.bill_code}</s>
+                              </strong>
+                            ) : (
+                              <strong>{order.bill_code}</strong>
+                            )}
+                            <span>
+                              {order.status === 'batal'
+                                ? formatYen(0)
+                                : formatYen(order.total)}
+                            </span>
                           </div>
-                          <span className="muted small">
-                            Subtotal {formatYen(order.subtotal)}
-                            {order.tax_enabled
-                              ? ` · Tax ${order.tax_percent}% ${formatYen(order.tax_amount)}`
-                              : ' · Tax tidak aktif'}
-                            {' · '}
-                            {routingLabel(order.routing_mode)}
-                          </span>
+                          {order.status === 'batal' ? (
+                            <span className="muted small">
+                              Dibatalkan dapur · tidak ditagih · total awal{' '}
+                              {formatYen(order.total)}
+                            </span>
+                          ) : (
+                            <span className="muted small">
+                              Subtotal {formatYen(order.subtotal)}
+                              {order.tax_enabled
+                                ? ` · Tax ${order.tax_percent}% ${formatYen(order.tax_amount)}`
+                                : ' · Tax tidak aktif'}
+                              {' · '}
+                              {routingLabel(order.routing_mode)}
+                            </span>
+                          )}
                           <ul className="bill-items">
                             {order.items.map((item) => (
                               <li key={item.id}>

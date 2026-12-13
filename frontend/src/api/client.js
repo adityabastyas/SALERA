@@ -71,6 +71,16 @@ export function verifyTable(number, key) {
   return request(`/api/tables/verify?table=${number}&key=${encodeURIComponent(key || '')}`)
 }
 
+// Status pesanan satu meja untuk HP pelanggan (publik, tanpa login).
+// Dipakai polling ringan tiap 20 detik supaya HP tahu kalau dapur
+// membatalkan pesanan: key QR yang sama dengan link meja harus cocok,
+// kalau tidak backend menjawab 404. Jawabannya termasuk pesanan "batal".
+export function getTableOrders(tableId, tableKey) {
+  return request(
+    `/api/tables/${tableId}/orders?key=${encodeURIComponent(tableKey || '')}`,
+  )
+}
+
 // Buat pesanan pelanggan (POST /api/orders, publik, tanpa login).
 // items: [{ menu_id, qty, note, variant_option_ids }]
 // tableKey adalah kode rahasia dari QR meja; backend menolak pesanan

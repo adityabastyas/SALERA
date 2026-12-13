@@ -210,6 +210,7 @@ Header untuk endpoint staf: `Authorization: Bearer <token>`
 | `POST /api/tables` | Admin | Tambah meja `{number, name?}` |
 | `PATCH /api/tables/{id}` | Admin | Ubah nama / aktif-nonaktif `{name?, is_active?}`; nonaktifkan diblokir kalau masih ada tagihan belum lunas |
 | `GET /api/tables/{id}/qr` | Publik | Gambar PNG QR meja (meja nonaktif: 404) |
+| `GET /api/tables/{id}/orders?key=K` | Publik | Status pesanan meja itu (termasuk `batal`) untuk HP pelanggan; 404 kalau kode QR tidak cocok |
 | `GET /api/tables/{id}/bill` | Staf | Tagihan meja (bayar manual) |
 | `GET /api/categories` | Publik | Daftar kategori |
 | `GET /api/menu?category_id=&q=` | Publik | Daftar menu aktif, beserta varian (`?all=1` untuk admin: termasuk nonaktif) |

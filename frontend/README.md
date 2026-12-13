@@ -123,9 +123,14 @@ dipegang frontend. Kalau suatu saat backend mengisi `image_url`,
 - `routing_mode` (dapur/kasir/keduanya) dibaca dari jawaban order dan
   ditampilkan sebagai teks di tagihan. Server belum menyaringnya.
 - Tagihan dihitung dari jawaban checkout yang dibuat dari HP ini
-  (disimpan di `sessionStorage` per meja), karena backend belum punya
-  endpoint publik untuk membaca tagihan meja. Kasir tetap bisa membuka
-  tagihan dari tampilan kasir nanti.
+  (disimpan di `sessionStorage` per meja); status tiap pesanan
+  diperbarui lewat polling `GET /api/tables/{id}/orders?key=K` tiap
+  20 detik, jadi pesanan yang dibatalkan dapur tampil dicoret dengan
+  total 0 dan tidak masuk total tagihan. Kasir tetap bisa membuka
+  tagihan dari tampilan kasir.
+- Bar kategori nempel di bawah header saat scroll (kotak pencarian
+  tetap di hero dan ikut hilang); tombol Tambah di HP melebar selebar
+  kartu di bawah harga.
 - Pelanggan hanya bisa membatalkan item selagi masih di keranjang
   (hapus baris / ubah jumlah). Setelah checkout tidak ada tombol batal
   di tampilan ini, sesuai aturan backend.

@@ -109,6 +109,7 @@ func registerRoutes(mux *http.ServeMux, srv *handlers.Server) {
 	mux.HandleFunc("GET /api/tables", srv.ListTables)
 	mux.HandleFunc("GET /api/tables/verify", srv.VerifyTable)
 	mux.HandleFunc("GET /api/tables/{id}/qr", srv.TableQR)
+	mux.HandleFunc("GET /api/tables/{id}/orders", srv.ListTableOrders)
 	mux.HandleFunc("GET /api/categories", srv.ListCategories)
 	mux.HandleFunc("GET /api/menu", srv.ListMenu)
 	mux.HandleFunc("POST /api/orders", srv.CreateOrder)

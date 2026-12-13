@@ -107,7 +107,7 @@ func (s *Server) GetBillByCode(w http.ResponseWriter, r *http.Request) {
 	}
 	bill, err := s.computeBill(tableID)
 	if err == sql.ErrNoRows {
-		writeError(w, http.StatusNotFound, "tagihan sudah lunas / tidak ada tagihan belum dibayar di meja ini")
+		writeError(w, http.StatusNotFound, "tagihan sudah lunas, dibatalkan, atau tidak ada tagihan belum dibayar di meja ini")
 		return
 	} else if err != nil {
 		writeError(w, http.StatusInternalServerError, "gagal membaca tagihan")

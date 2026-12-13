@@ -205,6 +205,43 @@
   color: var(--orange-dark);
 }
 
+/* Bar kategori yang nempel di bawah header saat scroll. Pencarian tidak
+   ikut di bar ini: ia tetap di hero dan ikut hilang saat scroll, supaya
+   bar nempelnya ramping. Pil di bar ini memakai warna permukaan (bukan
+   teks putih di atas hero), dan bisa digeser mendatar kalau kategorinya
+   banyak. Top 57px kira-kira tinggi topbar yang juga nempel di atas. */
+.category-bar {
+  position: sticky;
+  top: 57px;
+  z-index: 9;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  padding: 10px 12px;
+  margin-top: 14px;
+}
+
+.category-bar .category-pills {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  margin-top: 0;
+  padding-bottom: 2px;
+}
+
+.category-bar .category-pill {
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.category-bar .category-pill--active {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #fff;
+}
+
 .menu-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
@@ -406,6 +443,16 @@
   display: flex;
   justify-content: space-between;
   gap: 10px;
+}
+
+/* Pesanan yang dibatalkan dapur: itemnya dicoret, totalnya 0. */
+.bill-order--cancelled {
+  opacity: 0.85;
+  background: var(--surface2);
+}
+
+.bill-order--cancelled .bill-items {
+  text-decoration: line-through;
 }
 
 .bill-items {
@@ -612,11 +659,16 @@
   }
 
   .menu-card-foot {
-    flex-wrap: wrap;
+    /* Di HP: harga di atas, tombol Tambah di bawah, keduanya rata tengah
+       dan tombolnya melebar selebar kartu. Nama/deskripsi tetap rata kiri. */
+    flex-direction: column;
+    align-items: stretch;
     gap: 8px;
+    text-align: center;
   }
 
   .add-button {
+    width: 100%;
     min-height: 44px;
     padding: 10px 12px;
     font-size: 14px;
