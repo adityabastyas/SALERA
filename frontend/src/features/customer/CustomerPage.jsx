@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createOrder, formatYen, getCategories, getMenu, getTableOrders, verifyTable } from '../../api/client.js'
 import MenuPhoto from '../../components/MenuPhoto.jsx'
 import NotFoundPage from '../../components/NotFoundPage.jsx'
@@ -57,6 +57,22 @@ export default function CustomerPage() {
 
   const [categoryId, setCategoryId] = useState('all')
   const [search, setSearch] = useState('')
+
+  // Tanda kalau bar kategori masih bisa digeser ke kanan (masih ada pil
+  // tersembunyi seperti Dessert/Snack): panah + pudar di ujung kanan bar.
+  // Tanda hilang sendiri begitu pil terakhir sudah kelihatan.
+  const pillsRef = useRef(null)
+  const [pillsCanScrollRight, setPillsCanScrollRight] = useState(false)
+  function updatePillsHint() {
+    const el = pillsRef.current
+    if (!el) return
+    setPillsCanScrollRight(el.scrollWidth - el.scrollLeft - el.clientWidth > 8)
+  }
+  useEffect(() => {
+    updatePillsHint()
+    window.addEventListener('resize', updatePillsHint)
+    return () => window.removeEventListener('resize', updatePillsHint)
+  }, [categories, linkState])
 
   // Keranjang dan pesanan yang sudah di-checkout, disimpan per meja
   // di sessionStorage supaya tidak hilang kalau halaman di-refresh.
@@ -616,8 +632,12 @@ export default function CustomerPage() {
               {/* Bar kategori nempel di bawah header saat scroll; kotak
                   pencarian tetap di hero di atas dan ikut hilang saat
                   scroll, supaya bar nempelnya ramping. */}
-              <div className="category-bar">
-                <div className="category-pills">
+              <div
+                className={
+                  pillsCanScrollRight ? 'category-bar category-bar--more' : 'category-bar'
+                }
+              >
+                <div className="category-pills" ref={pillsRef} onScroll={updatePillsHint}>
                   <button
                     type="button"
                     className={categoryId === 'all' ? 'category-pill category-pill--active' : 'category-pill'}

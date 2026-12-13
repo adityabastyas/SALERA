@@ -274,6 +274,37 @@
   overflow-x: auto;
   margin-top: 0;
   padding-bottom: 2px;
+  /* Bar geser tanpa scrollbar yang terlihat; tanda di ujung kanan
+     (lihat .category-bar--more) yang memberi tahu masih ada pil. */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.category-bar .category-pills::-webkit-scrollbar {
+  display: none;
+}
+
+/* Tanda masih ada pil di kanan: pudar + panah di ujung kanan bar.
+   Hanya tampil selama pil terakhir belum kelihatan; pointer-events
+   none supaya tanda tidak menghalangi geseran jari. */
+.category-bar--more::after {
+  content: '›';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 10px;
+  color: var(--orange-dark);
+  font-size: 22px;
+  font-weight: 800;
+  background: linear-gradient(to right, rgba(255, 255, 255, 0), var(--surface) 75%);
+  border-top-right-radius: 14px;
+  border-bottom-right-radius: 14px;
+  pointer-events: none;
 }
 
 .category-bar .category-pill {
