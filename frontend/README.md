@@ -140,6 +140,11 @@ dipegang frontend. Kalau suatu saat backend mengisi `image_url`,
   tidak perlu scroll melewati daftar menu. Kartu keranjang di bawah
   daftar menu disembunyikan di ukuran itu; di layar besar keranjang
   tetap di sidebar kanan.
+- Di HP/tablet yang sama, tombol Tagihan di sebelah Keranjang di kanan
+  atas header membuka sheet yang sama langsung di tab Tagihan, dan
+  sheet punya dua tab Keranjang/Tagihan. Setelah checkout, sheet
+  langsung pindah ke tab Tagihan supaya totalnya terlihat tanpa scroll.
+  Di layar besar tagihan tetap di sidebar kanan.
 - Pelanggan hanya bisa membatalkan item selagi masih di keranjang
   (hapus baris / ubah jumlah). Setelah checkout tidak ada tombol batal
   di tampilan ini, sesuai aturan backend.

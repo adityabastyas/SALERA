@@ -55,11 +55,17 @@
   overflow-x: clip;
 }
 
-/* Tombol keranjang di kanan atas header: hanya untuk HP/tablet, di
-   layar besar keranjang sudah ada di sidebar kanan. Tombol ini selalu
-   terlihat di atas, jadi checkout tidak perlu scroll ke bawah. */
-.cart-top-button {
+/* Tombol keranjang & tagihan di kanan atas header: hanya untuk
+   HP/tablet, di layar besar keranjang dan tagihan sudah ada di sidebar
+   kanan. Tombol ini selalu terlihat di atas, jadi checkout dan total
+   tagihan tidak perlu scroll ke bawah. */
+.cart-top-actions {
   display: none;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.cart-top-button {
   border: 0;
   background: var(--orange);
   color: #fff;
@@ -68,10 +74,17 @@
   font-weight: 700;
   font-size: 14px;
   white-space: nowrap;
-  max-width: 62vw;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex-shrink: 0;
+}
+
+.bill-top-button {
+  border: 1px solid var(--line);
+  background: var(--surface2);
+  color: var(--orange-dark);
+  border-radius: 999px;
+  padding: 8px 12px;
+  font-weight: 700;
+  font-size: 14px;
+  white-space: nowrap;
 }
 
 .steps {
@@ -556,6 +569,35 @@
   font-size: 18px;
 }
 
+/* Tab di dalam sheet HP: Keranjang dan Tagihan. */
+.sheet-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.sheet-tab {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-weight: 700;
+  font-size: 14px;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.sheet-tab--active {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #fff;
+}
+
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -676,11 +718,11 @@
     position: static;
   }
 
-  /* Di HP/tablet keranjang hanya lewat sheet: tombol kanan atas dan
-     bar bawah. Kartu keranjang di bawah daftar menu disembunyikan
-     supaya tidak ada dua keranjang dan tidak perlu scroll ke bawah.
-     Kartu tagihan tetap tampil di bawah. */
-  .cart-top-button {
+  /* Di HP/tablet keranjang dan tagihan hanya lewat sheet: tombol
+     kanan atas dan bar bawah. Kartu keranjang di bawah daftar menu
+     disembunyikan supaya tidak ada dua keranjang dan tidak perlu
+     scroll ke bawah. Kartu tagihan tetap tampil di bawah. */
+  .cart-top-actions {
     display: inline-flex;
     align-items: center;
   }
@@ -707,6 +749,31 @@
   .steps {
     gap: 6px;
     font-size: 12px;
+  }
+
+  /* Header HP paling sempit: padding dan tombol dikecilkan supaya
+     merek + Keranjang + Tagihan tetap muat satu baris di 320px. */
+  .topbar-inner {
+    padding: 12px;
+    gap: 8px;
+  }
+
+  .brand {
+    font-size: 20px;
+  }
+
+  .cart-top-actions {
+    gap: 6px;
+  }
+
+  .cart-top-button,
+  .bill-top-button {
+    padding: 7px 10px;
+    font-size: 13px;
+  }
+
+  .category-bar {
+    top: 56px;
   }
 
   .search-box input {

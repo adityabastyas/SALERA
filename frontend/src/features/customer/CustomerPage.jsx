@@ -86,11 +86,17 @@ export default function CustomerPage() {
   const [checkoutError, setCheckoutError] = useState('')
   const [lastSuccess, setLastSuccess] = useState(null)
 
-  // Sheet keranjang untuk HP: dibuka dari tombol Keranjang di kanan atas
-  // header (selalu terlihat) atau bar bawah, supaya checkout tidak perlu
-  // scroll melewati seluruh daftar menu. Di layar besar sheet tidak
-  // dipakai; keranjang tetap di sidebar kanan.
+  // Sheet untuk HP: dibuka dari tombol Keranjang/Tagihan di kanan atas
+  // header (selalu terlihat) atau bar bawah, supaya checkout dan total
+  // tagihan tidak perlu scroll melewati seluruh daftar menu. Sheet punya
+  // dua tab, Keranjang dan Tagihan. Di layar besar sheet tidak dipakai;
+  // keranjang dan tagihan tetap di sidebar kanan.
   const [cartSheetOpen, setCartSheetOpen] = useState(false)
+  const [sheetTab, setSheetTab] = useState('cart')
+  function openSheet(tab) {
+    setSheetTab(tab)
+    setCartSheetOpen(true)
+  }
 
   useEffect(() => {
     if (!cartSheetOpen) return undefined
@@ -339,6 +345,9 @@ export default function CustomerPage() {
       setPlacedOrders((prev) => [...prev, order])
       setCart([])
       setLastSuccess(order)
+      // Di HP, sheet langsung pindah ke tab Tagihan supaya total tagihan
+      // terlihat tanpa scroll ke bawah.
+      setSheetTab('bill')
       // Stok berubah setelah checkout, muat ulang menu supaya
       // label "Sisa" dan tombol "Habis" selalu sesuai data terbaru.
       const freshMenu = await getMenu()
@@ -439,6 +448,89 @@ export default function CustomerPage() {
     </>
   )
 
+  // Isi tagihan dipakai di dua tempat yang sama isinya: kartu tagihan
+  // di sidebar (layar besar) dan tab Tagihan di sheet HP.
+  const billBody = (
+    <>
+      {lastSuccess &&
+        placedOrders.find((o) => o.id === lastSuccess.id)?.status !== 'batal' && (
+          <p className="alert alert--success" role="status">
+            Pesanan {lastSuccess.bill_code} terkirim ({routingLabel(lastSuccess.routing_mode)}
+            ). Totalnya {formatYen(lastSuccess.total)}. Bayar di kasir setelah
+            selesai makan.
+          </p>
+        )}
+      {cancelledCount > 0 && (
+        <p className="alert alert--error" role="status">
+          {cancelledCount} pesanan dibatalkan dapur dan tidak ditagih. Stoknya
+          sudah dikembalikan; pesan lagi kalau masih mau menu itu.
+        </p>
+      )}
+      {placedOrders.length === 0 ? (
+        <p className="muted">
+          Belum ada pesanan dari HP ini. Setelah checkout, kode tagihan dan
+          totalnya tampil di sini.
+        </p>
+      ) : (
+        <>
+          <ul className="bill-list">
+            {placedOrders.map((order) => (
+              <li
+                key={order.id}
+                className={
+                  order.status === 'batal' ? 'bill-order bill-order--cancelled' : 'bill-order'
+                }
+              >
+                <div className="bill-order-head">
+                  {order.status === 'batal' ? (
+                    <strong>
+                      <s>{order.bill_code}</s>
+                    </strong>
+                  ) : (
+                    <strong>{order.bill_code}</strong>
+                  )}
+                  <span>
+                    {order.status === 'batal' ? formatYen(0) : formatYen(order.total)}
+                  </span>
+                </div>
+                {order.status === 'batal' ? (
+                  <span className="muted small">
+                    Dibatalkan dapur · tidak ditagih · total awal {formatYen(order.total)}
+                  </span>
+                ) : (
+                  <span className="muted small">
+                    Subtotal {formatYen(order.subtotal)}
+                    {order.tax_enabled
+                      ? ` · Tax ${order.tax_percent}% ${formatYen(order.tax_amount)}`
+                      : ' · Tax tidak aktif'}
+                    {' · '}
+                    {routingLabel(order.routing_mode)}
+                  </span>
+                )}
+                <ul className="bill-items">
+                  {order.items.map((item) => (
+                    <li key={item.id}>
+                      {item.name} × {item.qty} — {formatYen(item.subtotal)}
+                      {item.note ? ` (catatan: ${item.note})` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+          <p className="bill-total">
+            Total tagihan meja ini <strong>{formatYen(billTotals.total)}</strong>
+          </p>
+          <p className="muted small">
+            Subtotal {formatYen(billTotals.subtotal)} · Tax {formatYen(billTotals.tax)}.
+            Meja ini bisa pesan lagi berkali-kali; pembayaran melunasi semua
+            pesanan di meja ini sekaligus di kasir.
+          </p>
+        </>
+      )}
+    </>
+  )
+
   // Link tidak valid (kode QR tidak cocok): tampilkan 404, tanpa menu
   // dan tanpa pilihan meja.
   if (!loading && linkState === 'invalid') {
@@ -451,14 +543,24 @@ export default function CustomerPage() {
         <div className="topbar-inner">
           <span className="brand">Salera</span>
           {table && (
-            <button
-              type="button"
-              className="cart-top-button"
-              onClick={() => setCartSheetOpen(true)}
-              aria-label={`Buka keranjang, ${cartCount} item`}
-            >
-              Keranjang{cartCount > 0 ? ` · ${cartCount} · ${formatYen(cartSubtotal)}` : ''}
-            </button>
+            <div className="cart-top-actions">
+              <button
+                type="button"
+                className="cart-top-button"
+                onClick={() => openSheet('cart')}
+                aria-label={`Buka keranjang, ${cartCount} item`}
+              >
+                Keranjang{cartCount > 0 ? ` (${cartCount})` : ''}
+              </button>
+              <button
+                type="button"
+                className="bill-top-button"
+                onClick={() => openSheet('bill')}
+                aria-label={`Buka tagihan, total ${formatYen(billTotals.total)}`}
+              >
+                Tagihan
+              </button>
+            </div>
           )}
         </div>
       </header>
@@ -578,88 +680,7 @@ export default function CustomerPage() {
 
               <section className="card">
                 <h2>Tagihan Meja {table.number}</h2>
-                {lastSuccess &&
-                  placedOrders.find((o) => o.id === lastSuccess.id)?.status !== 'batal' && (
-                    <p className="alert alert--success" role="status">
-                      Pesanan {lastSuccess.bill_code} terkirim ({routingLabel(lastSuccess.routing_mode)}
-                      ). Totalnya {formatYen(lastSuccess.total)}. Bayar di kasir setelah
-                      selesai makan.
-                    </p>
-                  )}
-                {cancelledCount > 0 && (
-                  <p className="alert alert--error" role="status">
-                    {cancelledCount} pesanan dibatalkan dapur dan tidak ditagih. Stoknya
-                    sudah dikembalikan; pesan lagi kalau masih mau menu itu.
-                  </p>
-                )}
-                {placedOrders.length === 0 ? (
-                  <p className="muted">
-                    Belum ada pesanan dari HP ini. Setelah checkout, kode tagihan
-                    dan totalnya tampil di sini.
-                  </p>
-                ) : (
-                  <>
-                    <ul className="bill-list">
-                      {placedOrders.map((order) => (
-                        <li
-                          key={order.id}
-                          className={
-                            order.status === 'batal'
-                              ? 'bill-order bill-order--cancelled'
-                              : 'bill-order'
-                          }
-                        >
-                          <div className="bill-order-head">
-                            {order.status === 'batal' ? (
-                              <strong>
-                                <s>{order.bill_code}</s>
-                              </strong>
-                            ) : (
-                              <strong>{order.bill_code}</strong>
-                            )}
-                            <span>
-                              {order.status === 'batal'
-                                ? formatYen(0)
-                                : formatYen(order.total)}
-                            </span>
-                          </div>
-                          {order.status === 'batal' ? (
-                            <span className="muted small">
-                              Dibatalkan dapur · tidak ditagih · total awal{' '}
-                              {formatYen(order.total)}
-                            </span>
-                          ) : (
-                            <span className="muted small">
-                              Subtotal {formatYen(order.subtotal)}
-                              {order.tax_enabled
-                                ? ` · Tax ${order.tax_percent}% ${formatYen(order.tax_amount)}`
-                                : ' · Tax tidak aktif'}
-                              {' · '}
-                              {routingLabel(order.routing_mode)}
-                            </span>
-                          )}
-                          <ul className="bill-items">
-                            {order.items.map((item) => (
-                              <li key={item.id}>
-                                {item.name} × {item.qty} — {formatYen(item.subtotal)}
-                                {item.note ? ` (catatan: ${item.note})` : ''}
-                              </li>
-                            ))}
-                          </ul>
-                        </li>
-                      ))}
-                    </ul>
-                    <p className="bill-total">
-                      Total tagihan meja ini <strong>{formatYen(billTotals.total)}</strong>
-                    </p>
-                    <p className="muted small">
-                      Subtotal {formatYen(billTotals.subtotal)} · Tax{' '}
-                      {formatYen(billTotals.tax)}. Meja ini bisa pesan lagi
-                      berkali-kali; pembayaran melunasi semua pesanan di meja
-                      ini sekaligus di kasir.
-                    </p>
-                  </>
-                )}
+                {billBody}
               </section>
             </aside>
           </div>
@@ -670,7 +691,7 @@ export default function CustomerPage() {
         <button
           type="button"
           className="cart-bar"
-          onClick={() => setCartSheetOpen(true)}
+          onClick={() => openSheet('cart')}
         >
           {cartCount} item · {formatYen(cartSubtotal)} — Lihat keranjang
         </button>
@@ -682,36 +703,55 @@ export default function CustomerPage() {
             className="cart-sheet"
             role="dialog"
             aria-modal="true"
-            aria-label={`Keranjang Meja ${table.number}`}
+            aria-label={`Keranjang dan tagihan Meja ${table.number}`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="cart-sheet-head">
-              <h2>Keranjang — Meja {table.number}</h2>
+              <h2>Meja {table.number}</h2>
               <button
                 type="button"
                 className="modal-close"
                 onClick={() => setCartSheetOpen(false)}
-                aria-label="Tutup keranjang"
+                aria-label="Tutup"
               >
                 ×
               </button>
             </div>
-            {cartBody}
-            {lastSuccess && cart.length === 0 && (
+            <div className="sheet-tabs" role="tablist" aria-label="Keranjang dan tagihan">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sheetTab === 'cart'}
+                className={sheetTab === 'cart' ? 'sheet-tab sheet-tab--active' : 'sheet-tab'}
+                onClick={() => setSheetTab('cart')}
+              >
+                Keranjang{cartCount > 0 ? ` (${cartCount})` : ''}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sheetTab === 'bill'}
+                className={sheetTab === 'bill' ? 'sheet-tab sheet-tab--active' : 'sheet-tab'}
+                onClick={() => setSheetTab('bill')}
+              >
+                Tagihan · {formatYen(billTotals.total)}
+              </button>
+            </div>
+            {sheetTab === 'cart' ? (
               <>
-                <p className="alert alert--success" role="status">
-                  Pesanan {lastSuccess.bill_code} terkirim. Totalnya{' '}
-                  {formatYen(lastSuccess.total)}. Bayar di kasir setelah selesai
-                  makan.
-                </p>
-                <button
-                  type="button"
-                  className="checkout-button"
-                  onClick={() => setCartSheetOpen(false)}
-                >
-                  Tutup
-                </button>
+                {cartBody}
+                {lastSuccess && cart.length === 0 && (
+                  <button
+                    type="button"
+                    className="checkout-button"
+                    onClick={() => setCartSheetOpen(false)}
+                  >
+                    Tutup
+                  </button>
+                )}
               </>
+            ) : (
+              billBody
             )}
           </div>
         </div>
