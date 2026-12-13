@@ -62,6 +62,7 @@ tapi ada peringatan di terminal. Jangan pakai secret default untuk resto beneran
 | `PORT` | `8080` | Port backend |
 | `DATABASE_PATH` | `salera.db` | Lokasi file database SQLite |
 | `JWT_SECRET` | (default, jangan dipakai beneran) | Rahasia tanda tangan token login |
+| `TABLE_QR_SECRET` | (kosong = pakai `JWT_SECRET`) | Rahasia kode QR meja; ganti secret = cetak ulang semua QR |
 | `CUSTOMER_BASE_URL` | `http://localhost:5173` | Alamat frontend pelanggan, dipakai untuk QR meja |
 
 ## 3. Login default — GANTI SETELAH DEMO
@@ -138,8 +139,18 @@ backend/
 
 ## 5. Aturan penting yang sudah diterapkan di kode
 
-- **Uang integer Rupiah.** Harga `22000` = Rp22.000. Tidak ada float,
-  supaya tidak ada selisih sen.
+- **Uang integer yen.** Harga `22000` = ¥22.000. Tidak ada float,
+  supaya tidak ada selisih sen. Frontend menampilkan `¥` dengan pemisah
+  ribuan titik; angka contohnya masih angka demo sampai data asli
+  Salera dimasukkan.
+- **Link QR meja bertanda.** URL QR membawa `?table=N&key=K`, dengan `K`
+  kode HMAC-SHA256 untuk nomor meja itu (secret `TABLE_QR_SECRET`,
+  default-nya `JWT_SECRET`). Mengubah nomor meja di URL membuat kodenya
+  tidak cocok: `GET /api/tables/verify` menjawab 404 dan frontend
+  menampilkan halaman 404. `POST /api/orders` pelanggan wajib membawa
+  `table_key` yang cocok; pesanan manual kasir tidak perlu kode ini
+  karena sudah lewat login staf. Mengganti secret membuat semua QR lama
+  tidak berlaku dan harus dicetak ulang.
 - **Tax terpisah.** Labelnya `Tax`, dihitung dari subtotal:
   `Tax = round(subtotal × persen / 100)`, lalu `total = subtotal + Tax`.
   Default: aktif, 10%. Admin mengatur defaultnya; kasir boleh mengubah
@@ -195,6 +206,7 @@ Header untuk endpoint staf: `Authorization: Bearer <token>`
 | `PATCH /api/users/{id}/password` | Admin | Reset password user lain `{password}` |
 | `GET /api/me` | Staf | User dari token |
 | `GET /api/tables` | Publik | Daftar meja aktif + URL QR (`?all=1` untuk admin: termasuk nonaktif) |
+| `GET /api/tables/verify?table=N&key=K` | Publik | Periksa link QR meja; 404 kalau kode tidak cocok atau meja nonaktif |
 | `POST /api/tables` | Admin | Tambah meja `{number, name?}` |
 | `PATCH /api/tables/{id}` | Admin | Ubah nama / aktif-nonaktif `{name?, is_active?}`; nonaktifkan diblokir kalau masih ada tagihan belum lunas |
 | `GET /api/tables/{id}/qr` | Publik | Gambar PNG QR meja (meja nonaktif: 404) |

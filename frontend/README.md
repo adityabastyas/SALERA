@@ -33,11 +33,15 @@
   tampilan Tahap 3 sudah selesai; yang belum ada: upload foto, tambah
   kategori, dan cetak fisik ke printer (pengaturan printer sudah ada,
   cetak fisik diuji di tahap hardware).
-- **Pelanggan (rapikan):** halaman pelanggan tidak lagi menampilkan
+- **Pelanggan (rapikan + Batch B):** halaman pelanggan tidak lagi menampilkan
   link Dapur/Kasir/Admin dan tidak ada lagi strip demo. Pelanggan
-  datang ke meja kosong dan scan QR meja itu; alamat langsung
-  `/kitchen`, `/cashier`, dan `/admin` tetap bisa dibuka staf dengan
-  login lewat ketik alamat atau bookmark.
+  datang ke meja kosong dan scan QR meja itu; link QR membawa kode
+  rahasia meja (`/order?table=N&key=K`) dan diverifikasi backend
+  sebelum menu ditampilkan — link yang diubah nomor mejanya menampilkan
+  halaman 404. Harga ditampilkan dalam yen (`¥1.000`). Semua konfirmasi
+  penting di dapur, kasir, dan Admin memakai popup buatan Salera, bukan
+  popup bawaan browser. Alamat `/kitchen`, `/cashier`, dan `/admin`
+  tetap bisa dibuka staf dengan login lewat ketik alamat atau bookmark.
 
 ## Cara menjalankan (di VS Code)
 

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import ConfirmDialog from '../../components/ConfirmDialog.jsx'
 import {
   ApiError,
   clearStaffAuth,
   createManualOrder,
-  formatRupiah,
+  formatYen,
   getBills,
   getBillByCode,
   getCategories,
@@ -104,6 +105,7 @@ export default function CashierPage() {
   const [taxNote, setTaxNote] = useState('')
   const [paying, setPaying] = useState(false)
   const [payError, setPayError] = useState('')
+  const [payConfirm, setPayConfirm] = useState(false)
   const [lastPayment, setLastPayment] = useState(null)
 
   // Saklar printer & laci (boleh diubah kasir dan admin). Draft diisi
@@ -300,21 +302,22 @@ export default function CashierPage() {
     }
   }
 
+  // Tombol Bayar hanya membuka popup konfirmasi; pembayaran beneran
+  // jalan di confirmPay setelah kasir menekan "Bayar" di popup.
   async function handlePay() {
     if (!selectedBill || !payPreview || paying) return
     if (payPreview.paid < payPreview.total) {
       setPayError(
-        `Uang kurang ${formatRupiah(payPreview.total - payPreview.paid)}. Total yang harus dibayar ${formatRupiah(payPreview.total)}.`,
+        `Uang kurang ${formatYen(payPreview.total - payPreview.paid)}. Total yang harus dibayar ${formatYen(payPreview.total)}.`,
       )
       return
     }
-    const confirmed = window.confirm(
-      `Bayar tagihan ${selectedBill.bill_code} (Meja ${selectedBill.table_number})?\n` +
-        `Total: ${formatRupiah(payPreview.total)}\n` +
-        `Dibayar: ${formatRupiah(payPreview.paid)}\n` +
-        `Kembalian: ${formatRupiah(payPreview.change)}`,
-    )
-    if (!confirmed) return
+    setPayConfirm(true)
+  }
+
+  async function confirmPay() {
+    if (!selectedBill || !payPreview || paying) return
+    setPayConfirm(false)
     setPaying(true)
     setPayError('')
     try {
@@ -334,7 +337,7 @@ export default function CashierPage() {
     } catch (err) {
       if (err instanceof ApiError && err.data?.shortfall != null) {
         setPayError(
-          `Uang kurang ${formatRupiah(err.data.shortfall)}. Total yang harus dibayar ${formatRupiah(err.data.total)}.`,
+          `Uang kurang ${formatYen(err.data.shortfall)}. Total yang harus dibayar ${formatYen(err.data.total)}.`,
         )
       } else if (!handleAuthError(err)) {
         setPayError(err.message)
@@ -763,7 +766,7 @@ export default function CashierPage() {
                           {bill.bill_code} · {(bill.orders || []).length} pesanan
                         </span>
                       </span>
-                      <strong>{formatRupiah(bill.total)}</strong>
+                      <strong>{formatYen(bill.total)}</strong>
                     </button>
                   </li>
                 ))}
@@ -778,9 +781,9 @@ export default function CashierPage() {
               {lastPayment && (
                 <p className="cashier-alert cashier-alert--success" role="status">
                   Pembayaran berhasil: {lastPayment.bill_code} (Meja{' '}
-                  {lastPayment.table_number}). Total {formatRupiah(lastPayment.total)},
-                  dibayar {formatRupiah(lastPayment.amount_paid)}, kembalian{' '}
-                  {formatRupiah(lastPayment.change)}. Meja sudah kosong.{' '}
+                  {lastPayment.table_number}). Total {formatYen(lastPayment.total)},
+                  dibayar {formatYen(lastPayment.amount_paid)}, kembalian{' '}
+                  {formatYen(lastPayment.change)}. Meja sudah kosong.{' '}
                   {settings?.printer_enabled
                     ? 'Printer & laci aktif — cetak fisik diuji di tahap hardware berikutnya, jadi struk belum tercetak otomatis di sini.'
                     : 'Printer & laci nonaktif — tidak ada cetak dan laci tidak terbuka.'}
@@ -810,7 +813,7 @@ export default function CashierPage() {
                         <ul>
                           {order.items.map((item) => (
                             <li key={item.id}>
-                              {item.name} × {item.qty} — {formatRupiah(item.subtotal)}
+                              {item.name} × {item.qty} — {formatYen(item.subtotal)}
                               {(item.variants || [])
                                 .map(variantLabel)
                                 .filter(Boolean)
@@ -830,7 +833,7 @@ export default function CashierPage() {
                   <dl className="cashier-totals">
                     <div>
                       <dt>Subtotal</dt>
-                      <dd>{formatRupiah(selectedBill.subtotal)}</dd>
+                      <dd>{formatYen(selectedBill.subtotal)}</dd>
                     </div>
                     <div>
                       <dt>
@@ -839,11 +842,11 @@ export default function CashierPage() {
                           ? ` ${taxPercent}%`
                           : ' (tidak aktif)'}
                       </dt>
-                      <dd>{formatRupiah(payPreview?.taxAmount || 0)}</dd>
+                      <dd>{formatYen(payPreview?.taxAmount || 0)}</dd>
                     </div>
                     <div className="cashier-totals-total">
                       <dt>Total yang harus dibayar</dt>
-                      <dd>{formatRupiah(payPreview?.total || 0)}</dd>
+                      <dd>{formatYen(payPreview?.total || 0)}</dd>
                     </div>
                   </dl>
 
@@ -889,7 +892,7 @@ export default function CashierPage() {
                   </fieldset>
 
                   <label className="cashier-field">
-                    <span>Uang dibayar (tunai, Rp)</span>
+                    <span>Uang dibayar (tunai, ¥)</span>
                     <input
                       type="text"
                       inputMode="numeric"
@@ -904,7 +907,7 @@ export default function CashierPage() {
                     </button>
                     {[20000, 50000, 100000].map((amount) => (
                       <button key={amount} type="button" onClick={() => setAmountText(String(amount))}>
-                        {formatRupiah(amount)}
+                        {formatYen(amount)}
                       </button>
                     ))}
                   </div>
@@ -913,8 +916,8 @@ export default function CashierPage() {
                       Kembalian:{' '}
                       <strong>
                         {payPreview.change >= 0
-                          ? formatRupiah(payPreview.change)
-                          : `kurang ${formatRupiah(-payPreview.change)}`}
+                          ? formatYen(payPreview.change)
+                          : `kurang ${formatYen(-payPreview.change)}`}
                       </strong>
                     </p>
                   )}
@@ -929,7 +932,7 @@ export default function CashierPage() {
                     disabled={paying || !payPreview || payPreview.paid <= 0}
                     onClick={handlePay}
                   >
-                    {paying ? 'Menyimpan…' : `Bayar · ${formatRupiah(payPreview?.total || 0)}`}
+                    {paying ? 'Menyimpan…' : `Bayar · ${formatYen(payPreview?.total || 0)}`}
                   </button>
                   <p className="cashier-muted cashier-small">
                     Pembayaran ini melunasi semua pesanan di meja ini
@@ -1033,7 +1036,7 @@ export default function CashierPage() {
                             · {item.category} · {stockLabel(item)}
                           </span>
                         </span>
-                        <strong>{formatRupiah(item.price)}</strong>
+                        <strong>{formatYen(item.price)}</strong>
                       </button>
                     </li>
                   ))}
@@ -1049,7 +1052,7 @@ export default function CashierPage() {
                   {manualSuccess.status === 'siap'
                     ? 'langsung siap dibayar'
                     : 'dikirim ke dapur'}
-                  ). Totalnya {formatRupiah(manualSuccess.total)}.
+                  ). Totalnya {formatYen(manualSuccess.total)}.
                 </p>
               )}
               {manualLines.length === 0 ? (
@@ -1073,8 +1076,8 @@ export default function CashierPage() {
                             <span className="cashier-muted cashier-small"> Catatan: {line.note}</span>
                           )}
                           <span className="cashier-cart-price">
-                            {formatRupiah(line.unitPrice)} × {line.qty} ={' '}
-                            {formatRupiah(line.unitPrice * line.qty)}
+                            {formatYen(line.unitPrice)} × {line.qty} ={' '}
+                            {formatYen(line.unitPrice * line.qty)}
                           </span>
                         </div>
                         <div className="cashier-cart-actions">
@@ -1099,7 +1102,7 @@ export default function CashierPage() {
                     ))}
                   </ul>
                   <p>
-                    Subtotal <strong>{formatRupiah(manualSubtotal)}</strong>
+                    Subtotal <strong>{formatYen(manualSubtotal)}</strong>
                   </p>
                   <p className="cashier-muted cashier-small">
                     Tax dihitung server saat pesanan dibuat, sesuai pengaturan.
@@ -1179,13 +1182,13 @@ export default function CashierPage() {
                   <div className="cashier-history-head">
                     <strong>{row.bill_code}</strong>
                     <span>Meja {row.table_number}</span>
-                    <span>{formatRupiah(row.total)}</span>
+                    <span>{formatYen(row.total)}</span>
                   </div>
                   <span className="cashier-muted cashier-small">
                     {new Date(row.created_at).toLocaleString('id-ID')} · Kasir: {row.cashier} ·{' '}
-                    Dibayar {formatRupiah(row.amount_paid)} · Kembalian{' '}
-                    {formatRupiah(row.change_amount)} · Tax {row.tax_percent}%{' '}
-                    {formatRupiah(row.tax_amount)}
+                    Dibayar {formatYen(row.amount_paid)} · Kembalian{' '}
+                    {formatYen(row.change_amount)} · Tax {row.tax_percent}%{' '}
+                    {formatYen(row.tax_amount)}
                   </span>
                   {row.tax_note && (
                     <span className="cashier-muted cashier-small">Catatan Tax: {row.tax_note}</span>
@@ -1228,7 +1231,7 @@ export default function CashierPage() {
                     <span>
                       {variant.options[0].name}
                       {variant.options[0].price_delta > 0 &&
-                        ` (+${formatRupiah(variant.options[0].price_delta)})`}
+                        ` (+${formatYen(variant.options[0].price_delta)})`}
                     </span>
                   </label>
                 ) : (
@@ -1245,7 +1248,7 @@ export default function CashierPage() {
                       <span>
                         {option.name}
                         {option.price_delta > 0 &&
-                          ` (+${formatRupiah(option.price_delta)})`}
+                          ` (+${formatYen(option.price_delta)})`}
                       </span>
                     </label>
                   ))
@@ -1286,12 +1289,25 @@ export default function CashierPage() {
                 </button>
               </div>
               <button type="button" className="cashier-pay-button" onClick={addManualLine}>
-                Tambah · {formatRupiah(modalUnitPrice() * modalQty)}
+                Tambah · {formatYen(modalUnitPrice() * modalQty)}
               </button>
             </div>
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={payConfirm && !!selectedBill && !!payPreview}
+        title="Bayar tagihan?"
+        message={
+          selectedBill && payPreview
+            ? `Bayar tagihan ${selectedBill.bill_code} (Meja ${selectedBill.table_number})?\nTotal: ${formatYen(payPreview.total)}\nDibayar: ${formatYen(payPreview.paid)}\nKembalian: ${formatYen(payPreview.change)}`
+            : ''
+        }
+        confirmLabel="Bayar"
+        busy={paying}
+        onConfirm={confirmPay}
+        onCancel={() => setPayConfirm(false)}
+      />
     </div>
   )
 }

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import ConfirmDialog from '../../components/ConfirmDialog.jsx'
 import {
   ApiError,
   cancelOrder,
   clearStaffAuth,
-  formatRupiah,
+  formatYen,
   getOrders,
   getSettings,
   loadStaffAuth,
@@ -67,6 +68,7 @@ export default function KitchenPage() {
   const [loadError, setLoadError] = useState('')
   const [actionId, setActionId] = useState(null)
   const [actionError, setActionError] = useState('')
+  const [cancelTarget, setCancelTarget] = useState(null)
   const [newOrderIds, setNewOrderIds] = useState([])
   const [now, setNow] = useState(() => Date.now())
   const previousOrderIds = useRef(new Set())
@@ -193,10 +195,14 @@ export default function KitchenPage() {
   }
 
   async function handleCancel(order) {
-    const ok = window.confirm(
-      `Batalkan pesanan ${order.bill_code} (Meja ${order.table_number})? Stoknya akan dikembalikan.`,
-    )
-    if (!ok) return
+    // Buka popup konfirmasi dulu; pembatalan jalan di confirmCancel.
+    setCancelTarget(order)
+  }
+
+  async function confirmCancel() {
+    const order = cancelTarget
+    setCancelTarget(null)
+    if (!order) return
     setActionId(order.id)
     setActionError('')
     try {
@@ -397,7 +403,7 @@ export default function KitchenPage() {
                 </ul>
                 {order.note && <p className="order-note">Catatan pesanan: {order.note}</p>}
                 <p className="order-total muted small">
-                  Total tagihan: {formatRupiah(order.total)}
+                  Total tagihan: {formatYen(order.total)}
                 </p>
                 <div className="order-actions">
                   {order.status === 'baru' && (
@@ -436,6 +442,19 @@ export default function KitchenPage() {
           })}
         </div>
       </main>
+      <ConfirmDialog
+        open={!!cancelTarget}
+        title="Batalkan pesanan?"
+        message={
+          cancelTarget
+            ? `Batalkan pesanan ${cancelTarget.bill_code} (Meja ${cancelTarget.table_number})? Stoknya akan dikembalikan.`
+            : ''
+        }
+        confirmLabel="Batalkan pesanan"
+        danger
+        onConfirm={confirmCancel}
+        onCancel={() => setCancelTarget(null)}
+      />
     </div>
   )
 }

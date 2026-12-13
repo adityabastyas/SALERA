@@ -7,7 +7,7 @@ import {
   createTable,
   createUser,
   deleteMenu,
-  formatRupiah,
+  formatYen,
   getAdminMenu,
   getCategories,
   getSettings,
@@ -24,6 +24,7 @@ import {
   updateUser,
 } from '../../api/client.js'
 import MenuPhoto from '../../components/MenuPhoto.jsx'
+import ConfirmDialog from '../../components/ConfirmDialog.jsx'
 import './AdminPage.css'
 
 // Admin: rute /admin, KHUSUS role admin. Akun kasir yang login hanya
@@ -80,6 +81,15 @@ export default function AdminPage() {
   const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
   const [actionError, setActionError] = useState('')
+  // Popup konfirmasi generik: {title, message, confirmLabel, danger, run}
+  // run adalah fungsi yang jalan kalau admin menekan tombol konfirmasi.
+  const [confirmDialog, setConfirmDialog] = useState(null)
+
+  async function runConfirm() {
+    const cfg = confirmDialog
+    setConfirmDialog(null)
+    if (cfg) await cfg.run()
+  }
 
   const [tableNumber, setTableNumber] = useState('')
   const [tableName, setTableName] = useState('')
@@ -268,9 +278,21 @@ export default function AdminPage() {
 
   async function handleToggleTable(table) {
     const toActive = !table.is_active
-    if (!toActive && !window.confirm(`Nonaktifkan ${table.name}? Meja yang masih ada tagihan belum lunas tidak bisa dinonaktifkan. History meja ini tetap tersimpan.`)) {
+    if (!toActive) {
+      setConfirmDialog({
+        title: `Nonaktifkan ${table.name}?`,
+        message:
+          'Meja yang masih ada tagihan belum lunas tidak bisa dinonaktifkan. History meja ini tetap tersimpan.',
+        confirmLabel: 'Nonaktifkan',
+        danger: true,
+        run: () => doToggleTable(table, toActive),
+      })
       return
     }
+    await doToggleTable(table, toActive)
+  }
+
+  async function doToggleTable(table, toActive) {
     setSavingTableEdit(true)
     setActionError('')
     setNotice('')
@@ -429,15 +451,22 @@ export default function AdminPage() {
   }
 
   async function handleDeleteMenu(item) {
-    if (!window.confirm(`Nonaktifkan menu ${item.name}? Menu tidak muncul di pelanggan, tapi data pesanan lama tetap utuh.`)) return
-    setActionError('')
-    try {
-      await deleteMenu(item.id)
-      setMenu(await getAdminMenu())
-      setNotice(`Menu ${item.name} dinonaktifkan.`)
-    } catch (err) {
-      showError(err)
-    }
+    setConfirmDialog({
+      title: `Nonaktifkan menu ${item.name}?`,
+      message: 'Menu tidak muncul di pelanggan, tapi data pesanan lama tetap utuh.',
+      confirmLabel: 'Nonaktifkan',
+      danger: true,
+      run: async () => {
+        setActionError('')
+        try {
+          await deleteMenu(item.id)
+          setMenu(await getAdminMenu())
+          setNotice(`Menu ${item.name} dinonaktifkan.`)
+        } catch (err) {
+          showError(err)
+        }
+      },
+    })
   }
 
   async function handleToggleMenuActive(item) {
@@ -561,7 +590,25 @@ export default function AdminPage() {
 
   async function handleToggleUserActive(user) {
     const next = !user.is_active
-    if (!next && !window.confirm(`Nonaktifkan user ${user.username}? User ini tidak bisa login lagi, tapi history-nya tetap ada.`)) return
+    if (!next) {
+      setConfirmDialog({
+        title: `Nonaktifkan user ${user.username}?`,
+        message: 'User ini tidak bisa login lagi, tapi history-nya tetap ada.',
+        confirmLabel: 'Nonaktifkan',
+        danger: true,
+        run: async () => {
+          setActionError('')
+          try {
+            await updateUser(user.id, { is_active: next })
+            setUsers(await getUsers())
+            setNotice(`User ${user.username} dinonaktifkan.`)
+          } catch (err) {
+            showError(err)
+          }
+        },
+      })
+      return
+    }
     setActionError('')
     try {
       await updateUser(user.id, { is_active: next })
@@ -904,7 +951,7 @@ export default function AdminPage() {
                     <input type="text" value={menuForm.description} onChange={(e) => setMenuForm({ ...menuForm, description: e.target.value })} />
                   </label>
                   <label className="admin-field">
-                    <span>Harga (Rp)</span>
+                    <span>Harga (¥)</span>
                     <input type="text" inputMode="numeric" value={menuForm.priceText} onChange={(e) => setMenuForm({ ...menuForm, priceText: e.target.value })} placeholder="22000" required />
                   </label>
                   <label className="admin-field">
@@ -945,7 +992,7 @@ export default function AdminPage() {
                         {variant.options.map((option, oi) => (
                           <div key={oi} className="admin-variant-option">
                             <input type="text" value={option.name} onChange={(e) => updateVariantOption(vi, oi, 'name', e.target.value)} placeholder="Nama opsi" aria-label="Nama opsi" />
-                            <input type="text" inputMode="numeric" value={option.priceDeltaText} onChange={(e) => updateVariantOption(vi, oi, 'priceDeltaText', e.target.value)} placeholder="+Rp" aria-label="Tambahan harga" />
+                            <input type="text" inputMode="numeric" value={option.priceDeltaText} onChange={(e) => updateVariantOption(vi, oi, 'priceDeltaText', e.target.value)} placeholder="+¥" aria-label="Tambahan harga" />
                             <button
                               type="button"
                               onClick={() =>
@@ -1033,7 +1080,7 @@ export default function AdminPage() {
                           {item.name} {!item.is_active && <span className="admin-chip">Nonaktif</span>}
                         </strong>
                         <p className="admin-muted admin-small">
-                          {item.category} · {formatRupiah(item.price)} ·{' '}
+                          {item.category} · {formatYen(item.price)} ·{' '}
                           {item.stock === -1 ? 'Stok tidak dilacak' : item.stock === 0 ? 'Habis' : `Sisa ${item.stock}`}
                           {item.variants?.length ? ` · ${item.variants.length} grup varian` : ''}
                         </p>
@@ -1337,6 +1384,15 @@ export default function AdminPage() {
           </div>
         )}
       </main>
+      <ConfirmDialog
+        open={!!confirmDialog}
+        title={confirmDialog?.title || ''}
+        message={confirmDialog?.message || ''}
+        confirmLabel={confirmDialog?.confirmLabel || 'Ya, lanjutkan'}
+        danger={!!confirmDialog?.danger}
+        onConfirm={runConfirm}
+        onCancel={() => setConfirmDialog(null)}
+      />
     </div>
   )
 }

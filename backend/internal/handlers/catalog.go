@@ -83,6 +83,36 @@ func (s *Server) ListTables(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, tables)
 }
 
+// GET /api/tables/verify?table=N&key=K — publik. Memeriksa link QR meja:
+// nomor meja + kode rahasianya harus cocok, dan mejanya harus aktif.
+// Kalau tidak cocok (mis. pelanggan mengubah ?table=4 menjadi ?table=5),
+// jawab 404 supaya frontend menampilkan halaman 404, bukan menu meja lain.
+func (s *Server) VerifyTable(w http.ResponseWriter, r *http.Request) {
+	number := queryInt(r, "table", 0)
+	key := r.URL.Query().Get("key")
+	if number <= 0 || !s.validTableLinkKey(number, key) {
+		writeError(w, http.StatusNotFound, "link meja tidak valid, scan QR di meja")
+		return
+	}
+	var t Table
+	var active int
+	if err := s.DB.QueryRow("SELECT id, number, name, status, is_active FROM tables WHERE number = ?", number).
+		Scan(&t.ID, &t.Number, &t.Name, &t.Status, &active); err == sql.ErrNoRows {
+		writeError(w, http.StatusNotFound, "meja tidak ditemukan")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca meja")
+		return
+	}
+	t.IsActive = active == 1
+	if !t.IsActive {
+		writeError(w, http.StatusNotFound, "meja sudah dinonaktifkan")
+		return
+	}
+	t.QRCode = s.customerURL(t.Number)
+	writeJSON(w, http.StatusOK, t)
+}
+
 // POST /api/tables — admin. Body: {number, name?}.
 // Admin boleh menambah meja kapan saja, tanpa jumlah meja yang tetap.
 func (s *Server) CreateTable(w http.ResponseWriter, r *http.Request) {
@@ -192,7 +222,8 @@ func (s *Server) UpdateTable(w http.ResponseWriter, r *http.Request) {
 }
 
 // GET /api/tables/{id}/qr — publik. Mengembalikan gambar PNG QR meja.
-// QR-nya mengkodekan URL halaman pelanggan, misal http://localhost:5173/order?table=5
+// QR-nya mengkodekan URL halaman pelanggan beserta kode rahasia meja,
+// misal http://localhost:5173/order?table=5&key=...
 func (s *Server) TableQR(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r, "id")
 	if err != nil {

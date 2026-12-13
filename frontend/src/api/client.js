@@ -65,18 +65,27 @@ export function getMenu() {
   return request('/api/menu')
 }
 
+// Memeriksa link QR meja: nomor meja + kode rahasianya harus cocok.
+// Backend menjawab 404 kalau link diubah-ubah atau mejanya nonaktif.
+export function verifyTable(number, key) {
+  return request(`/api/tables/verify?table=${number}&key=${encodeURIComponent(key || '')}`)
+}
+
 // Buat pesanan pelanggan (POST /api/orders, publik, tanpa login).
 // items: [{ menu_id, qty, note, variant_option_ids }]
-export function createOrder({ tableId, items, note = '' }) {
+// tableKey adalah kode rahasia dari QR meja; backend menolak pesanan
+// kalau kodenya tidak cocok untuk meja itu.
+export function createOrder({ tableId, tableKey, items, note = '' }) {
   return request('/api/orders', {
     method: 'POST',
-    body: JSON.stringify({ table_id: tableId, items, note }),
+    body: JSON.stringify({ table_id: tableId, table_key: tableKey, items, note }),
   })
 }
 
-// Uang dalam Rupiah, integer (backend tidak memakai float).
-export function formatRupiah(amount) {
-  return 'Rp' + Number(amount || 0).toLocaleString('id-ID')
+// Uang dalam yen, integer (backend tidak memakai float).
+// Pemisah ribuan memakai titik, sesuai contoh yang disetujui: ¥1.000.
+export function formatYen(amount) {
+  return '¥' + Number(amount || 0).toLocaleString('id-ID')
 }
 
 // --- Auth & endpoint staf (dapur, kasir, admin) ---

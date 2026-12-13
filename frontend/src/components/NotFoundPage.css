@@ -1,0 +1,46 @@
+/* Halaman 404: sesederhana mungkin, tanpa pilihan meja dan tanpa
+   link staf, supaya tidak bisa dipakai untuk menebak-nebak alamat. */
+
+.notfound-page {
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.notfound-topbar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.notfound-brand {
+  display: block;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 16px 20px;
+  font-weight: 800;
+  font-size: 20px;
+}
+
+.notfound-main {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 72px 20px;
+  text-align: center;
+}
+
+.notfound-code {
+  margin: 0;
+  font-size: 64px;
+  font-weight: 800;
+  color: var(--orange);
+}
+
+.notfound-main h1 {
+  margin: 8px 0;
+  font-size: 24px;
+}
+
+.notfound-main p {
+  color: var(--muted);
+  line-height: 1.6;
+}

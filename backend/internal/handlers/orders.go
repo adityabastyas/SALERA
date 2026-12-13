@@ -67,6 +67,7 @@ func (in orderItemInput) optionIDs() []int64 {
 
 type createOrderInput struct {
 	TableID    int64            `json:"table_id"`
+	TableKey   string           `json:"table_key"`
 	Items      []orderItemInput `json:"items"`
 	Note       string           `json:"note"`
 	TaxPercent *int             `json:"tax_percent"`
@@ -77,10 +78,18 @@ type createOrderInput struct {
 // Satu checkout = satu order. Satu meja boleh punya banyak order (pesan berkali-kali).
 // Setelah checkout pelanggan TIDAK bisa membatalkan; pembatalan hanya oleh
 // staf selagi status masih "baru" (lihat CancelOrder).
+// Pesanan pelanggan WAJIB membawa table_key dari QR meja; tanpa kode yang
+// cocok untuk meja itu, pesanan ditolak — mengubah nomor meja di URL saja
+// tidak cukup untuk memesan ke meja lain.
 func (s *Server) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	var body createOrderInput
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.checkTableKey(body.TableID, body.TableKey); err != nil {
+		status, msg := orderErr(err)
+		writeError(w, status, msg)
 		return
 	}
 	order, err := s.createOrder(body, "customer", true)
@@ -115,11 +124,30 @@ func (s *Server) CreateManualOrder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, order)
 }
 
+// checkTableKey memeriksa kode QR untuk meja (berdasarkan id meja).
+// Dipakai hanya untuk pesanan pelanggan; pesanan manual kasir sudah
+// melewati login staf, jadi tidak perlu kode QR.
+func (s *Server) checkTableKey(tableID int64, key string) error {
+	if tableID == 0 {
+		return fmt.Errorf("meja tidak ditemukan")
+	}
+	var number int
+	if err := s.DB.QueryRow("SELECT number FROM tables WHERE id = ?", tableID).Scan(&number); err == sql.ErrNoRows {
+		return fmt.Errorf("meja tidak ditemukan")
+	} else if err != nil {
+		return err
+	}
+	if !s.validTableLinkKey(number, key) {
+		return fmt.Errorf("link meja tidak valid, scan QR di meja")
+	}
+	return nil
+}
+
 // orderErr memetakan error pembuatan order ke status HTTP.
 func orderErr(err error) (int, string) {
 	msg := err.Error()
 	switch {
-	case strings.Contains(msg, "meja tidak ditemukan"):
+	case strings.Contains(msg, "meja tidak ditemukan"), strings.Contains(msg, "link meja tidak valid"):
 		return http.StatusNotFound, msg
 	case strings.Contains(msg, "stok"), strings.Contains(msg, "menu tidak"),
 		strings.Contains(msg, "tidak aktif"), strings.Contains(msg, "dinonaktifkan"),

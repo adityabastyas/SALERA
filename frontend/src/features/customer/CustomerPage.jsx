@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { createOrder, formatRupiah, getCategories, getMenu, getTables } from '../../api/client.js'
+import { createOrder, formatYen, getCategories, getMenu, verifyTable } from '../../api/client.js'
 import MenuPhoto from '../../components/MenuPhoto.jsx'
+import NotFoundPage from '../../components/NotFoundPage.jsx'
 import './CustomerPage.css'
 
-// Tampilan pelanggan: tanpa login, lewat URL /order?table=N.
+// Tampilan pelanggan: tanpa login, lewat URL /order?table=N&key=K.
+// key adalah kode rahasia QR meja itu; tanpa kode yang cocok untuk nomor
+// meja itu, backend menolak dan halaman ini menampilkan 404. Mengubah
+// nomor meja di URL saja tidak bisa memesan ke meja lain.
 // Satu checkout = satu order di backend. Satu meja boleh pesan berkali-kali:
 // keranjang dikosongkan setelah checkout, tapi daftar pesanan di sesi ini
 // (sidebar "Tagihan") tetap ditampilkan sampai pembayaran di kasir.
@@ -20,6 +24,11 @@ function tableNumberFromUrl() {
   return Number.isInteger(n) && n > 0 ? n : null
 }
 
+function tableKeyFromUrl() {
+  const key = new URLSearchParams(window.location.search).get('key')
+  return key ? key : null
+}
+
 function routingLabel(mode) {
   if (mode === 'dapur') return 'Diteruskan ke dapur'
   if (mode === 'kasir') return 'Diteruskan ke kasir'
@@ -34,7 +43,12 @@ function stockLabel(menu) {
 
 export default function CustomerPage() {
   const [tableNumber] = useState(tableNumberFromUrl)
-  const [tables, setTables] = useState([])
+  const [tableKey] = useState(tableKeyFromUrl)
+  // checking = link sedang diperiksa ke backend; valid = link QR cocok;
+  // invalid = link diubah/tidak cocok (tampilkan 404); no-link = halaman
+  // dibuka tanpa nomor meja (tampilkan ajakan scan QR, tanpa pilih meja).
+  const [linkState, setLinkState] = useState('checking')
+  const [verifiedTable, setVerifiedTable] = useState(null)
   const [categories, setCategories] = useState([])
   const [menu, setMenu] = useState([])
   const [loading, setLoading] = useState(true)
@@ -82,17 +96,27 @@ export default function CustomerPage() {
   async function loadData() {
     setLoading(true)
     setLoadError('')
+    // Tanpa nomor meja, tidak ada yang perlu dimuat: ajak scan QR saja.
+    if (!tableNumber) {
+      setLinkState('no-link')
+      setLoading(false)
+      return
+    }
     try {
-      const [tablesData, categoriesData, menuData] = await Promise.all([
-        getTables(),
-        getCategories(),
-        getMenu(),
-      ])
-      setTables(tablesData)
+      // Periksa dulu link QR-nya ke backend. Kode yang tidak cocok
+      // (404) berarti link diubah-ubah: tampilkan 404, jangan menu.
+      const tableData = await verifyTable(tableNumber, tableKey)
+      setVerifiedTable(tableData)
+      setLinkState('valid')
+      const [categoriesData, menuData] = await Promise.all([getCategories(), getMenu()])
       setCategories(categoriesData)
       setMenu(menuData)
     } catch (err) {
-      setLoadError(err.message)
+      if (err.status === 404) {
+        setLinkState('invalid')
+      } else {
+        setLoadError(err.message)
+      }
     } finally {
       setLoading(false)
     }
@@ -104,10 +128,7 @@ export default function CustomerPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const table = useMemo(
-    () => tables.find((t) => t.number === tableNumber) || null,
-    [tables, tableNumber],
-  )
+  const table = verifiedTable
 
   const filteredMenu = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -245,6 +266,7 @@ export default function CustomerPage() {
     try {
       const order = await createOrder({
         tableId: table.id,
+        tableKey,
         items: cart.map((line) => ({
           menu_id: line.menuId,
           qty: line.qty,
@@ -277,6 +299,12 @@ export default function CustomerPage() {
     return menuItem.stock >= 0 ? Math.max(1, menuItem.stock) : 99
   }
 
+  // Link tidak valid (kode QR tidak cocok): tampilkan 404, tanpa menu
+  // dan tanpa pilihan meja.
+  if (!loading && linkState === 'invalid') {
+    return <NotFoundPage />
+  }
+
   return (
     <div className="customer-page">
       <header className="topbar">
@@ -304,21 +332,14 @@ export default function CustomerPage() {
           </div>
         )}
 
-        {!loading && !loadError && (!tableNumber || !table) && (
+        {!loading && !loadError && linkState === 'no-link' && (
           <section className="table-picker">
-            <h2>Pilih meja</h2>
+            <h2>Scan QR di meja</h2>
             <p>
-              Buka halaman ini lewat QR di meja, atau pilih nomor meja di bawah
-              ini.
+              Buka halaman ini lewat QR yang ada di mejamu untuk memesan.
+              Kalau kamu sampai di sini tanpa scan, kembali ke mejamu dan
+              scan QR-nya.
             </p>
-            <div className="table-picker-grid">
-              {tables.map((t) => (
-                <a key={t.id} className="table-picker-button" href={`/order?table=${t.number}`}>
-                  Meja {t.number}
-                </a>
-              ))}
-            </div>
-            {tableNumber && <p className="alert alert--error">Meja {tableNumber} tidak ditemukan.</p>}
           </section>
         )}
 
@@ -376,7 +397,7 @@ export default function CustomerPage() {
                         <p className="menu-desc">{item.description}</p>
                         <p className="menu-stock">{stockLabel(item)}</p>
                         <div className="menu-card-foot">
-                          <strong className="menu-price">{formatRupiah(item.price)}</strong>
+                          <strong className="menu-price">{formatYen(item.price)}</strong>
                           <button
                             type="button"
                             className="add-button"
@@ -412,8 +433,8 @@ export default function CustomerPage() {
                             ))}
                             {line.note && <span className="cart-line-note">Catatan: {line.note}</span>}
                             <span className="cart-line-price">
-                              {formatRupiah(line.unitPrice)} × {line.qty} ={' '}
-                              {formatRupiah(line.unitPrice * line.qty)}
+                              {formatYen(line.unitPrice)} × {line.qty} ={' '}
+                              {formatYen(line.unitPrice * line.qty)}
                             </span>
                           </div>
                           <div className="cart-line-actions">
@@ -444,7 +465,7 @@ export default function CustomerPage() {
                       ))}
                     </ul>
                     <p className="cart-subtotal">
-                      Subtotal <strong>{formatRupiah(cartSubtotal)}</strong>
+                      Subtotal <strong>{formatYen(cartSubtotal)}</strong>
                     </p>
                     <p className="muted small">
                       Tax dihitung saat checkout sesuai pengaturan, dan total
@@ -473,7 +494,7 @@ export default function CustomerPage() {
                 {lastSuccess && (
                   <p className="alert alert--success" role="status">
                     Pesanan {lastSuccess.bill_code} terkirim ({routingLabel(lastSuccess.routing_mode)}
-                    ). Totalnya {formatRupiah(lastSuccess.total)}. Bayar di kasir setelah
+                    ). Totalnya {formatYen(lastSuccess.total)}. Bayar di kasir setelah
                     selesai makan.
                   </p>
                 )}
@@ -489,12 +510,12 @@ export default function CustomerPage() {
                         <li key={order.id} className="bill-order">
                           <div className="bill-order-head">
                             <strong>{order.bill_code}</strong>
-                            <span>{formatRupiah(order.total)}</span>
+                            <span>{formatYen(order.total)}</span>
                           </div>
                           <span className="muted small">
-                            Subtotal {formatRupiah(order.subtotal)}
+                            Subtotal {formatYen(order.subtotal)}
                             {order.tax_enabled
-                              ? ` · Tax ${order.tax_percent}% ${formatRupiah(order.tax_amount)}`
+                              ? ` · Tax ${order.tax_percent}% ${formatYen(order.tax_amount)}`
                               : ' · Tax tidak aktif'}
                             {' · '}
                             {routingLabel(order.routing_mode)}
@@ -502,7 +523,7 @@ export default function CustomerPage() {
                           <ul className="bill-items">
                             {order.items.map((item) => (
                               <li key={item.id}>
-                                {item.name} × {item.qty} — {formatRupiah(item.subtotal)}
+                                {item.name} × {item.qty} — {formatYen(item.subtotal)}
                                 {item.note ? ` (catatan: ${item.note})` : ''}
                               </li>
                             ))}
@@ -511,11 +532,11 @@ export default function CustomerPage() {
                       ))}
                     </ul>
                     <p className="bill-total">
-                      Total tagihan meja ini <strong>{formatRupiah(billTotals.total)}</strong>
+                      Total tagihan meja ini <strong>{formatYen(billTotals.total)}</strong>
                     </p>
                     <p className="muted small">
-                      Subtotal {formatRupiah(billTotals.subtotal)} · Tax{' '}
-                      {formatRupiah(billTotals.tax)}. Meja ini bisa pesan lagi
+                      Subtotal {formatYen(billTotals.subtotal)} · Tax{' '}
+                      {formatYen(billTotals.tax)}. Meja ini bisa pesan lagi
                       berkali-kali; pembayaran melunasi semua pesanan di meja
                       ini sekaligus di kasir.
                     </p>
@@ -529,7 +550,7 @@ export default function CustomerPage() {
 
       {cart.length > 0 && table && (
         <a className="cart-bar" href="#keranjang">
-          {cartCount} item · {formatRupiah(cartSubtotal)} — Lihat keranjang
+          {cartCount} item · {formatYen(cartSubtotal)} — Lihat keranjang
         </a>
       )}
 
@@ -566,7 +587,7 @@ export default function CustomerPage() {
                     <span>
                       {variant.options[0].name}
                       {variant.options[0].price_delta > 0 &&
-                        ` (+${formatRupiah(variant.options[0].price_delta)})`}
+                        ` (+${formatYen(variant.options[0].price_delta)})`}
                     </span>
                   </label>
                 ) : (
@@ -583,7 +604,7 @@ export default function CustomerPage() {
                       <span>
                         {option.name}
                         {option.price_delta > 0 &&
-                          ` (+${formatRupiah(option.price_delta)})`}
+                          ` (+${formatYen(option.price_delta)})`}
                       </span>
                     </label>
                   ))
@@ -622,7 +643,7 @@ export default function CustomerPage() {
                 </button>
               </div>
               <button type="button" className="add-to-cart-button" onClick={addFromModal}>
-                Tambah · {formatRupiah(modalUnitPrice() * modalQty)}
+                Tambah · {formatYen(modalUnitPrice() * modalQty)}
               </button>
             </div>
             {modalMenu.stock > 0 && (

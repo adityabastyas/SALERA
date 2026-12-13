@@ -63,10 +63,15 @@ func main() {
 		os.Exit(1)
 	}
 
+	jwtSecret := getEnv("JWT_SECRET", "ganti-secret-ini-di-env")
 	srv := &handlers.Server{
-		DB:              conn,
-		Broker:          sse.NewBroker(),
-		JWTSecret:       getEnv("JWT_SECRET", "ganti-secret-ini-di-env"),
+		DB:        conn,
+		Broker:    sse.NewBroker(),
+		JWTSecret: jwtSecret,
+		// Kode QR meja ditandatangani dengan secret terpisah kalau diisi,
+		// kalau tidak, pakai JWT_SECRET. Mengganti secret ini membuat
+		// semua QR meja lama tidak berlaku dan harus dicetak ulang.
+		TableLinkSecret: getEnv("TABLE_QR_SECRET", jwtSecret),
 		CustomerBaseURL: getEnv("CUSTOMER_BASE_URL", getEnv("PUBLIC_BASE_URL", "http://localhost:5173")),
 	}
 	if srv.JWTSecret == "ganti-secret-ini-di-env" {
@@ -102,6 +107,7 @@ func registerRoutes(mux *http.ServeMux, srv *handlers.Server) {
 	mux.HandleFunc("GET /api/health", srv.Health)
 	mux.HandleFunc("POST /api/auth/login", srv.Login)
 	mux.HandleFunc("GET /api/tables", srv.ListTables)
+	mux.HandleFunc("GET /api/tables/verify", srv.VerifyTable)
 	mux.HandleFunc("GET /api/tables/{id}/qr", srv.TableQR)
 	mux.HandleFunc("GET /api/categories", srv.ListCategories)
 	mux.HandleFunc("GET /api/menu", srv.ListMenu)

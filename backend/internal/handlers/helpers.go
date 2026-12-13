@@ -4,7 +4,11 @@ package handlers
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -23,6 +27,7 @@ type Server struct {
 	DB              *sql.DB
 	Broker          *sse.Broker
 	JWTSecret       string
+	TableLinkSecret string
 	CustomerBaseURL string
 }
 
@@ -185,10 +190,33 @@ func (s *Server) routingMode() string {
 }
 
 // customerURL membuat URL halaman pelanggan untuk satu nomor meja.
-// URL inilah yang dikodekan ke dalam QR di tiap meja.
+// URL inilah yang dikodekan ke dalam QR di tiap meja. URL membawa kode
+// rahasia (key) yang ditandatangani server untuk nomor meja itu, supaya
+// pelanggan tidak bisa mengganti ?table=4 menjadi ?table=5: kode untuk
+// meja lain tidak akan cocok dan backend menolaknya (halaman 404).
+// Kodenya tidak ada masa berlakunya, karena QR dicetak dan ditempel di
+// meja; kalau secret-nya diganti, semua QR harus dicetak ulang.
 func (s *Server) customerURL(tableNumber int) string {
 	base := strings.TrimRight(s.CustomerBaseURL, "/")
-	return fmt.Sprintf("%s/order?table=%d", base, tableNumber)
+	return fmt.Sprintf("%s/order?table=%d&key=%s", base, tableNumber, s.tableLinkKey(tableNumber))
+}
+
+// tableLinkKey membuat kode HMAC-SHA256 untuk satu nomor meja.
+// Hanya 32 karakter pertama yang dipakai, cukup untuk QR yang dicetak.
+func (s *Server) tableLinkKey(tableNumber int) string {
+	mac := hmac.New(sha256.New, []byte(s.TableLinkSecret))
+	_, _ = mac.Write([]byte(fmt.Sprintf("salera-table:%d", tableNumber)))
+	return hex.EncodeToString(mac.Sum(nil))[:32]
+}
+
+// validTableLinkKey memeriksa kode key untuk nomor meja, dengan
+// perbandingan waktu-konstan supaya tidak bisa ditebak lewat timing.
+func (s *Server) validTableLinkKey(tableNumber int, key string) bool {
+	expected := s.tableLinkKey(tableNumber)
+	if len(key) != len(expected) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(key), []byte(expected)) == 1
 }
 
 // pathID mengambil {id} dari pola route Go 1.22, misal /api/orders/{id}.
