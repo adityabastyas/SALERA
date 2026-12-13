@@ -101,6 +101,27 @@
   font-weight: 700;
 }
 
+.kitchen-head-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.print-button {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.print-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .login-card {
   background: var(--surface);
   border: 1px solid var(--line);

@@ -12,6 +12,8 @@ import {
   staffEventsUrl,
   updateOrderStatus,
 } from '../../api/client.js'
+import { playOrderSound, unlockSound } from '../../api/sound.js'
+import { printKitchenTicket } from '../../api/print.js'
 import './KitchenPage.css'
 
 // Tampilan dapur: layar staf di dapur, di rute /kitchen.
@@ -25,8 +27,10 @@ import './KitchenPage.css'
 // - Status berjalan: baru -> dimasak -> siap. Pesanan yang sudah "siap"
 //   hilang dari layar (tetap bisa dibayar di kasir).
 // - Batal hanya selagi status masih "baru"; backend mengembalikan stoknya.
-// - Tidak ada bunyi pesanan baru di langkah ini: pesanan baru ditandai
-//   dengan kartu yang menonjol dan label "Baru masuk".
+// - Batch D: pesanan baru berbunyi (bip Web Audio, tombol bisu per layar)
+//   dan tiket dapurnya tercetak otomatis lewat cetak browser kalau saklar
+//   printer dapur ON. Cetak fisik ESC/POS + buka laci diuji di tahap
+//   hardware, bukan di sini.
 
 function statusLabel(status) {
   if (status === 'baru') return 'Baru Masuk'
@@ -72,6 +76,13 @@ export default function KitchenPage() {
   const [newOrderIds, setNewOrderIds] = useState([])
   const [now, setNow] = useState(() => Date.now())
   const previousOrderIds = useRef(new Set())
+  const loadedOnceRef = useRef(false)
+  // Bunyi: tersimpan per layar di localStorage dapur ini.
+  const [muted, setMuted] = useState(
+    () => localStorage.getItem('salera:kitchen:sound_muted') === '1',
+  )
+  const mutedRef = useRef(muted)
+  const [printNotice, setPrintNotice] = useState('')
 
   const loadData = useCallback(async () => {
     setLoadError('')
@@ -80,10 +91,28 @@ export default function KitchenPage() {
       // Tandai pesanan yang benar-benar baru muncul di layar ini, supaya
       // kartunya bisa menonjol sebentar. Pesanan yang sudah ada sebelumnya
       // tidak ditandai lagi.
-      const freshIds = ordersData
-        .filter((o) => o.status !== 'siap' && !previousOrderIds.current.has(o.id))
-        .map((o) => o.id)
+      // Muat pertama setelah login hanya mencatat id yang sudah ada:
+      // pesanan lama tidak boleh berbunyi/mencetak ulang.
+      const isFirstLoad = !loadedOnceRef.current
+      loadedOnceRef.current = true
+      const freshOrders = isFirstLoad
+        ? []
+        : ordersData.filter(
+            (o) =>
+              o.status !== 'siap' &&
+              o.routing_mode !== 'kasir' &&
+              !previousOrderIds.current.has(o.id),
+          )
+      const freshIds = freshOrders.map((o) => o.id)
       previousOrderIds.current = new Set(ordersData.map((o) => o.id))
+      // Bunyi + cetak otomatis untuk tiap pesanan yang benar-benar baru.
+      // Cetak hanya kalau saklar utama dan printer dapur sama-sama ON.
+      for (const order of freshOrders) {
+        playOrderSound(mutedRef.current)
+        if (settingsData.printer_enabled && settingsData.kitchen_printer_enabled) {
+          void printKitchenTicket(order)
+        }
+      }
       if (freshIds.length > 0) {
         setNewOrderIds((prev) => [...prev, ...freshIds])
         window.setTimeout(() => {
@@ -157,8 +186,34 @@ export default function KitchenPage() {
     [visibleOrders],
   )
 
+  function toggleSound() {
+    const next = !muted
+    setMuted(next)
+    mutedRef.current = next
+    if (next) localStorage.setItem('salera:kitchen:sound_muted', '1')
+    else {
+      localStorage.removeItem('salera:kitchen:sound_muted')
+      unlockSound()
+      playOrderSound(false)
+    }
+  }
+
+  function handlePrintTicket(order) {
+    // Cetak manual menghormati saklar yang sama dengan cetak otomatis:
+    // kalau printer dapur nonaktif, tidak ada yang dicetak.
+    if (!(settings?.printer_enabled && settings?.kitchen_printer_enabled)) {
+      setPrintNotice('Printer dapur nonaktif di pengaturan, tiket tidak dicetak. Aktifkan dulu di Pengaturan (admin/kasir) kalau mau mencetak.')
+      return
+    }
+    setPrintNotice('')
+    void printKitchenTicket(order)
+  }
+
   async function handleLogin(event) {
     event.preventDefault()
+    // Klik login adalah interaksi pengguna: buka kunci suara browser
+    // supaya bip pesanan baru bisa berbunyi setelah ini.
+    unlockSound()
     setLoggingIn(true)
     setLoginError('')
     try {
@@ -317,9 +372,14 @@ export default function KitchenPage() {
               kasir.
             </p>
           </div>
-          <button type="button" className="refresh-button" onClick={loadData} disabled={loading}>
-            {loading ? 'Memuat…' : 'Muat ulang'}
-          </button>
+          <div className="kitchen-head-actions">
+            <button type="button" className="refresh-button" onClick={toggleSound} aria-pressed={!muted}>
+              {muted ? 'Suara: Mati' : 'Suara: Nyala'}
+            </button>
+            <button type="button" className="refresh-button" onClick={loadData} disabled={loading}>
+              {loading ? 'Memuat…' : 'Muat ulang'}
+            </button>
+          </div>
         </div>
 
         {settings?.routing_mode === 'kasir' && (
@@ -346,6 +406,11 @@ export default function KitchenPage() {
         {actionError && (
           <p className="alert alert--error" role="alert">
             {actionError}
+          </p>
+        )}
+        {printNotice && (
+          <p className="muted small" role="status">
+            {printNotice}
           </p>
         )}
 
@@ -426,6 +491,14 @@ export default function KitchenPage() {
                       {busy ? 'Menyimpan…' : 'Siap'}
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="print-button"
+                    disabled={busy}
+                    onClick={() => handlePrintTicket(order)}
+                  >
+                    Cetak tiket
+                  </button>
                   {order.status === 'baru' && (
                     <button
                       type="button"

@@ -13,13 +13,24 @@
   backend belum punya role dapur sendiri), lalu daftar pesanan aktif
   diperbarui otomatis lewat SSE. Tombol Mulai Masak (baru → dimasak)
   dan Siap (dimasak → siap); pesanan yang sudah Siap hilang dari layar.
-  Batal hanya selagi masih baru, stok dikembalikan backend.
+  Batal hanya selagi masih baru, stok dikembalikan backend. Batch D:
+  pesanan baru berbunyi (dua bip Web Audio, tombol Suara Nyala/Mati per
+  layar, tersimpan di localStorage) dan tiket dapur tercetak otomatis
+  lewat cetak browser kalau saklar printer dapur ON, plus tombol Cetak
+  tiket per pesanan; barcode di tiket adalah pola visual dari kode
+  tagihan dan belum dijamin bisa di-scan sampai diuji dengan hardware.
 - **Kasir (selesai, Tahap 3 langkah 3):** React + Vite di
   `src/features/cashier/`, terhubung ke API backend di port 8080 lewat
   rute `/cashier`. Login staf dulu (token yang sama dengan dapur),
   lalu tiga tab: Tagihan, Pesanan Manual, History. Bayar tunai
   melunasi seluruh tagihan satu meja sekaligus, dengan Tax yang boleh
-  diubah untuk tagihan itu saja. Pesanan manual hanya untuk role
+  diubah untuk tagihan itu saja. Batch D: pesanan baru yang routing-nya
+  ke kasir berbunyi (tombol Suara Nyala/Mati per layar), dan struk
+  tercetak otomatis lewat cetak browser kalau saklar printer kasir ON,
+  plus tombol Cetak struk di panel sukses; struk memuat item, Tax,
+  dibayar/kembalian, waktu bayar, waktu cetak, dan "Terima kasih sudah
+  makan di Salera". Cetak fisik ESC/POS dan buka laci diuji terpisah
+  dengan hardware HS-KH80UL. Pesanan manual hanya untuk role
   kasir; admin yang login hanya bisa membuka tagihan, membayar, dan
   melihat history (tanpa tombol hapus history). Filter history lengkap:
   semua, hari, minggu, bulan, tahun, dan rentang tanggal; waktu bayar

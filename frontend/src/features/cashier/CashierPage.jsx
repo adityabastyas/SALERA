@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ConfirmDialog from '../../components/ConfirmDialog.jsx'
 import {
   ApiError,
@@ -20,6 +20,8 @@ import {
   unlockTable,
   updatePrinterSettings,
 } from '../../api/client.js'
+import { playOrderSound, unlockSound } from '../../api/sound.js'
+import { printReceipt } from '../../api/print.js'
 import './CashierPage.css'
 
 // Tampilan kasir: tablet kasir, di rute /cashier. Harus login dulu
@@ -110,6 +112,15 @@ export default function CashierPage() {
   const [unlockConfirm, setUnlockConfirm] = useState(false)
   const [unlocking, setUnlocking] = useState(false)
   const [lastPayment, setLastPayment] = useState(null)
+  const [lastReceipt, setLastReceipt] = useState(null)
+  const [receiptNotice, setReceiptNotice] = useState('')
+  // Bunyi: tersimpan per layar di localStorage kasir ini.
+  const [muted, setMuted] = useState(
+    () => localStorage.getItem('salera:cashier:sound_muted') === '1',
+  )
+  const mutedRef = useRef(muted)
+  const seenOrderIdsRef = useRef(new Set())
+  const billsLoadedOnceRef = useRef(false)
 
   // Saklar printer & laci (boleh diubah kasir dan admin). Draft diisi
   // dari settings saat pertama kali settings dimuat, supaya polling/SSE
@@ -246,6 +257,29 @@ export default function CashierPage() {
 
   // Tagihan yang dipilih ikut segar kalau daftar tagihan berubah (SSE/poll):
   // kalau mejanya sudah lunas, pilihan dikosongkan.
+  // Bunyi pesanan baru untuk kasir: tiap order yang benar-benar baru
+  // di daftar tagihan dan routing-nya ke kasir (bukan hanya dapur),
+  // kecuali pesanan manual yang dibuat kasir sendiri di layar ini.
+  // Muat pertama setelah login hanya mencatat id yang sudah ada.
+  useEffect(() => {
+    if (!auth) return undefined
+    const allOrders = bills.flatMap((b) => b.orders || [])
+    if (!billsLoadedOnceRef.current) {
+      allOrders.forEach((o) => seenOrderIdsRef.current.add(o.id))
+      billsLoadedOnceRef.current = true
+      return undefined
+    }
+    const fresh = allOrders.filter(
+      (o) =>
+        !seenOrderIdsRef.current.has(o.id) &&
+        o.routing_mode !== 'dapur' &&
+        o.source !== 'kasir_manual',
+    )
+    fresh.forEach((o) => seenOrderIdsRef.current.add(o.id))
+    if (fresh.length > 0) playOrderSound(mutedRef.current)
+    return undefined
+  }, [bills, auth])
+
   useEffect(() => {
     if (!selectedBill) return
     const fresh = bills.find((b) => b.table_id === selectedBill.table_id)
@@ -378,7 +412,17 @@ export default function CashierPage() {
         payload.tax_note = taxNote.trim()
       }
       const payment = await payBillByCode(selectedBill.bill_code, payload)
+      const billSnapshot = selectedBill
+      const paymentTimeLabel = new Date().toLocaleString('id-ID')
       setLastPayment(payment)
+      setLastReceipt({ bill: billSnapshot, payment, paymentTime: paymentTimeLabel })
+      setReceiptNotice('')
+      // Struk tercetak otomatis kalau saklar utama dan printer kasir
+      // sama-sama ON; kalau tidak, kasir tetap bisa mencetak manual
+      // dari tombol di panel sukses (yang menghormati saklar yang sama).
+      if (settings?.printer_enabled && settings?.cashier_printer_enabled) {
+        void printReceipt(billSnapshot, payment, paymentTimeLabel)
+      }
       setSelectedBill(null)
       setAmountText('')
       setTaxNote('')
@@ -397,7 +441,32 @@ export default function CashierPage() {
     }
   }
 
+  function toggleSound() {
+    const next = !muted
+    setMuted(next)
+    mutedRef.current = next
+    if (next) localStorage.setItem('salera:cashier:sound_muted', '1')
+    else {
+      localStorage.removeItem('salera:cashier:sound_muted')
+      unlockSound()
+      playOrderSound(false)
+    }
+  }
+
+  function handlePrintReceipt() {
+    if (!lastReceipt) return
+    if (!(settings?.printer_enabled && settings?.cashier_printer_enabled)) {
+      setReceiptNotice('Printer kasir nonaktif di pengaturan, struk tidak dicetak. Aktifkan dulu di Pengaturan (admin/kasir) kalau mau mencetak.')
+      return
+    }
+    setReceiptNotice('')
+    void printReceipt(lastReceipt.bill, lastReceipt.payment, lastReceipt.paymentTime)
+  }
+
   function handleLoginSubmit(event) {
+    event.preventDefault()
+    // Klik login membuka kunci suara browser untuk layar ini.
+    unlockSound()
     event.preventDefault()
     setLoggingIn(true)
     setLoginError('')
@@ -655,6 +724,9 @@ export default function CashierPage() {
             <span className="cashier-muted cashier-small">
               {auth.user.username} ({auth.user.role})
             </span>
+            <button type="button" className="cashier-logout-button" onClick={toggleSound} aria-pressed={!muted}>
+              {muted ? 'Suara: Mati' : 'Suara: Nyala'}
+            </button>
             <button type="button" className="cashier-logout-button" onClick={handleLogout}>
               Keluar
             </button>
@@ -839,6 +911,18 @@ export default function CashierPage() {
                     ? 'Printer & laci aktif — cetak fisik diuji di tahap hardware berikutnya, jadi struk belum tercetak otomatis di sini.'
                     : 'Printer & laci nonaktif — tidak ada cetak dan laci tidak terbuka.'}
                 </p>
+              )}
+              {lastPayment && lastReceipt && (
+                <div>
+                  <button type="button" className="cashier-refresh-button" onClick={handlePrintReceipt}>
+                    Cetak struk
+                  </button>
+                  {receiptNotice && (
+                    <p className="cashier-muted cashier-small" role="status">
+                      {receiptNotice}
+                    </p>
+                  )}
+                </div>
               )}
               {!selectedBill ? (
                 <p className="cashier-muted">
