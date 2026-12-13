@@ -515,6 +515,20 @@
   cursor: wait;
 }
 
+/* Selesai & Bayar di Kasir: tombol penutup di tagihan pelanggan.
+   Hanya menghapus riwayat di HP ini; tagihan kasir tidak disentuh. */
+.finish-button {
+  width: 100%;
+  border: 0;
+  background: var(--green, #15803d);
+  color: #fff;
+  border-radius: 12px;
+  padding: 12px;
+  font-weight: 800;
+  margin-top: 12px;
+  min-height: 48px;
+}
+
 .bill-order {
   border: 1px solid var(--line);
   border-radius: 12px;

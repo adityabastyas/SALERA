@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createOrder, formatYen, getCategories, getMenu, getTableOrders, verifyTable } from '../../api/client.js'
 import MenuPhoto from '../../components/MenuPhoto.jsx'
 import NotFoundPage from '../../components/NotFoundPage.jsx'
+import ConfirmDialog from '../../components/ConfirmDialog.jsx'
 import './CustomerPage.css'
 
 // Tampilan pelanggan: tanpa login, lewat URL /order?table=N&key=K.
@@ -101,6 +102,11 @@ export default function CustomerPage() {
   const [checkingOut, setCheckingOut] = useState(false)
   const [checkoutError, setCheckoutError] = useState('')
   const [lastSuccess, setLastSuccess] = useState(null)
+  // Selesai & Bayar di Kasir: popup konfirmasi + pesan terima kasih
+  // setelah riwayat HP ini dihapus. Hanya state lokal HP ini; backend,
+  // kasir, dan Admin tidak disentuh sama sekali.
+  const [showFinishDialog, setShowFinishDialog] = useState(false)
+  const [finishedNotice, setFinishedNotice] = useState(false)
 
   // Sheet untuk HP: dibuka dari tombol Keranjang/Tagihan di kanan atas
   // header (selalu terlihat) atau bar bawah, supaya checkout dan total
@@ -226,9 +232,11 @@ export default function CustomerPage() {
   )
   const cartCount = useMemo(() => cart.reduce((sum, line) => sum + line.qty, 0), [cart])
   const billTotals = useMemo(() => {
-    // Pesanan yang dibatalkan dapur totalnya 0 dan tidak masuk tagihan:
-    // subtotal/Tax/total-nya dihitung hanya dari pesanan yang belum batal.
-    const active = placedOrders.filter((o) => o.status !== 'batal')
+    // Pesanan yang dibatalkan dapur DAN yang sudah lunas di kasir tidak
+    // masuk total tagihan yang belum dibayar: total di sini hanya untuk
+    // pesanan yang masih harus dibayar, supaya HP tidak menampilkan
+    // tagihan padahal kasir sudah membayarkannya.
+    const active = placedOrders.filter((o) => o.status !== 'batal' && o.status !== 'lunas')
     return {
       subtotal: active.reduce((sum, o) => sum + (o.subtotal || 0), 0),
       tax: active.reduce((sum, o) => sum + (o.tax_amount || 0), 0),
@@ -239,6 +247,22 @@ export default function CustomerPage() {
     () => placedOrders.filter((o) => o.status === 'batal').length,
     [placedOrders],
   )
+  const paidCount = useMemo(
+    () => placedOrders.filter((o) => o.status === 'lunas').length,
+    [placedOrders],
+  )
+
+  // Selesai & Bayar di Kasir: hapus keranjang + riwayat pesanan HANYA
+  // di HP ini (state + sessionStorage meja ini). Tagihan di kasir dan
+  // history di Admin tetap utuh; pembayaran tetap dilakukan di kasir.
+  function finishOrdering() {
+    setCart([])
+    setPlacedOrders([])
+    setLastSuccess(null)
+    setFinishedNotice(true)
+    setShowFinishDialog(false)
+    setSheetTab('bill')
+  }
 
   function openModal(item) {
     if (item.stock === 0) return
@@ -361,6 +385,7 @@ export default function CustomerPage() {
       setPlacedOrders((prev) => [...prev, order])
       setCart([])
       setLastSuccess(order)
+      setFinishedNotice(false)
       // Di HP, sheet langsung pindah ke tab Tagihan supaya total tagihan
       // terlihat tanpa scroll ke bawah.
       setSheetTab('bill')
@@ -468,6 +493,20 @@ export default function CustomerPage() {
   // di sidebar (layar besar) dan tab Tagihan di sheet HP.
   const billBody = (
     <>
+      {finishedNotice && placedOrders.length === 0 && (
+        <p className="alert alert--success" role="status">
+          Terima kasih! Pesananmu sudah selesai. Silakan bayar di kasir
+          dengan menyebutkan nomor mejamu. Riwayat di HP ini sudah dihapus;
+          tagihan di kasir tetap tersimpan.
+        </p>
+      )}
+      {paidCount > 0 && (
+        <p className="alert alert--success" role="status">
+          {paidCount} pesanan sudah dibayar di kasir dan tidak dihitung lagi
+          di total di bawah. Tekan Selesai &amp; Bayar di Kasir kalau sudah
+          selesai memesan, untuk menghapus riwayat di HP ini.
+        </p>
+      )}
       {lastSuccess &&
         placedOrders.find((o) => o.id === lastSuccess.id)?.status !== 'batal' && (
           <p className="alert alert--success" role="status">
@@ -494,11 +533,13 @@ export default function CustomerPage() {
               <li
                 key={order.id}
                 className={
-                  order.status === 'batal' ? 'bill-order bill-order--cancelled' : 'bill-order'
+                  order.status === 'batal' || order.status === 'lunas'
+                    ? 'bill-order bill-order--cancelled'
+                    : 'bill-order'
                 }
               >
                 <div className="bill-order-head">
-                  {order.status === 'batal' ? (
+                  {order.status === 'batal' || order.status === 'lunas' ? (
                     <strong>
                       <s>{order.bill_code}</s>
                     </strong>
@@ -506,12 +547,18 @@ export default function CustomerPage() {
                     <strong>{order.bill_code}</strong>
                   )}
                   <span>
-                    {order.status === 'batal' ? formatYen(0) : formatYen(order.total)}
+                    {order.status === 'batal' || order.status === 'lunas'
+                      ? formatYen(0)
+                      : formatYen(order.total)}
                   </span>
                 </div>
                 {order.status === 'batal' ? (
                   <span className="muted small">
                     Dibatalkan dapur · tidak ditagih · total awal {formatYen(order.total)}
+                  </span>
+                ) : order.status === 'lunas' ? (
+                  <span className="muted small">
+                    Sudah dibayar di kasir · tidak ditagih lagi · total awal {formatYen(order.total)}
                   </span>
                 ) : (
                   <span className="muted small">
@@ -535,12 +582,23 @@ export default function CustomerPage() {
             ))}
           </ul>
           <p className="bill-total">
-            Total tagihan meja ini <strong>{formatYen(billTotals.total)}</strong>
+            Total yang belum dibayar <strong>{formatYen(billTotals.total)}</strong>
           </p>
           <p className="muted small">
             Subtotal {formatYen(billTotals.subtotal)} · Tax {formatYen(billTotals.tax)}.
             Meja ini bisa pesan lagi berkali-kali; pembayaran melunasi semua
             pesanan di meja ini sekaligus di kasir.
+          </p>
+          <button
+            type="button"
+            className="finish-button"
+            onClick={() => setShowFinishDialog(true)}
+          >
+            Selesai &amp; Bayar di Kasir
+          </button>
+          <p className="muted small">
+            Menandakan sudah cukup memesan. Riwayat di HP ini saja yang
+            dihapus; tagihan di kasir tetap tersimpan.
           </p>
         </>
       )}
@@ -875,6 +933,15 @@ export default function CustomerPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={showFinishDialog}
+        title="Selesai memesan?"
+        message={`Riwayat pesanan di HP ini akan dihapus, termasuk keranjang yang masih ada.\nTagihan di kasir tetap tersimpan — silakan bayar di kasir dengan menyebutkan nomor mejamu.`}
+        confirmLabel="Ya, selesai"
+        onConfirm={finishOrdering}
+        onCancel={() => setShowFinishDialog(false)}
+      />
     </div>
   )
 }

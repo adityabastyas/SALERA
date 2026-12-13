@@ -148,6 +148,11 @@ untuk menu contoh yang belum punya foto upload.
   memakai `minmax(0,1fr)` dan kolom grid boleh menyusut sampai 0,
   supaya 2 kolom selalu pas dan halaman tidak bisa digeser ke kanan;
   hanya pil kategori yang boleh digeser mendatar.
+- Tombol **Selesai & Bayar di Kasir** di bagian Tagihan (sidebar dan tab
+  Tagihan di sheet HP) menghapus keranjang + riwayat pesanan HANYA di HP
+  itu, lewat popup konfirmasi Salera; backend/kasir/Admin tidak disentuh.
+  Pesanan yang sudah lunas di kasir tidak lagi dihitung di total yang
+  belum dibayar dan tampil dicoret dengan keterangan sudah dibayar.
 - Di HP/tablet (≤900px), keranjang hanya lewat sheet: tombol Keranjang
   di kanan atas header yang selalu terlihat, atau bar bawah, membuka
   panel keranjang dengan tombol Checkout di dalamnya, jadi checkout
