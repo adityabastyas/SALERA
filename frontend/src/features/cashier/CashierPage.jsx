@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ConfirmDialog from '../../components/ConfirmDialog.jsx'
+import StaffNavbar from '../../components/StaffNavbar.jsx'
+import { downloadRecapPdf, periodLabel, periodSlug, printRecap } from '../../api/rekap.js'
 import {
   ApiError,
   clearStaffAuth,
@@ -160,6 +162,11 @@ export default function CashierPage() {
   const [historyDay, setHistoryDay] = useState('')
   const [historyMonth, setHistoryMonth] = useState('')
   const [historyYear, setHistoryYear] = useState('')
+  // Rekap history (cetak A4 / unduh PDF) mengikuti filter form saat
+  // tombol ditekan; datanya diambil ulang dengan limit 500 supaya
+  // batas 100 baris di layar tidak memotong rekap diam-diam.
+  const [rekapLoading, setRekapLoading] = useState(null)
+  const [rekapMessage, setRekapMessage] = useState('')
 
   // Pesanan manual.
   const [manualTableId, setManualTableId] = useState('')
@@ -213,7 +220,11 @@ export default function CashierPage() {
       monday.setDate(d.getDate() - day)
       const sunday = new Date(monday)
       sunday.setDate(monday.getDate() + 6)
-      const fmt = (x) => x.toISOString().slice(0, 10)
+      // Komponen tanggal lokal, bukan toISOString (UTC): di Jepang
+      // (UTC+9) tengah malam lokal adalah hari UTC sebelumnya,
+      // sehingga minggu Senin-Minggu bergeser jadi Minggu-Sabtu.
+      const pad = (n) => String(n).padStart(2, '0')
+      const fmt = (x) => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`
       return { from: fmt(monday), to: fmt(sunday) }
     }
     if (historyMode === 'bulan' && historyMonth) {
@@ -247,6 +258,57 @@ export default function CashierPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [historyTable, historyFrom, historyTo, historyMode, historyDay, historyMonth, historyYear])
+
+  // Cetak / unduh rekap dari filter form APA ADANYA saat tombol
+  // ditekan (tidak harus menekan Tampilkan dulu), dengan data segar
+  // limit 500. Tepat 500 baris berarti mungkin terpotong: rekap
+  // tetap dibuat, tapi ada peringatan di dokumen dan di halaman.
+  async function handleRecap(kind) {
+    setHistoryError('')
+    setRekapMessage('')
+    setRekapLoading(kind)
+    try {
+      const range = historyRange()
+      const rows = await getHistory({
+        table: historyTable.trim() || undefined,
+        from: range.from,
+        to: range.to,
+        limit: 500,
+      })
+      if (rows.length === 0) {
+        setRekapMessage('Belum ada pembayaran untuk filter ini, tidak ada yang dicetak/diunduh.')
+        return
+      }
+      const filter = {
+        mode: historyMode,
+        day: historyDay,
+        month: historyMonth,
+        year: historyYear,
+        from: historyFrom,
+        to: historyTo,
+        table: historyTable,
+      }
+      const truncated = rows.length === 500
+      const args = {
+        rows,
+        period: periodLabel(filter),
+        slug: periodSlug(filter),
+        printedBy: `${auth.user.username} (${auth.user.role})`,
+        truncated,
+      }
+      if (kind === 'pdf') downloadRecapPdf(args)
+      else printRecap(args)
+      if (truncated) {
+        setRekapMessage(
+          'Rekap terpotong pada 500 pembayaran terbaru untuk filter ini. Persempit periode atau filter meja untuk rekap yang lengkap.',
+        )
+      }
+    } catch (err) {
+      if (!handleAuthError(err)) setHistoryError(err.message)
+    } finally {
+      setRekapLoading(null)
+    }
+  }
 
   useEffect(() => {
     if (!auth) return
@@ -675,18 +737,7 @@ export default function CashierPage() {
         <header className="cashier-topbar">
           <div className="cashier-topbar-inner">
             <span className="cashier-brand">Salera</span>
-            <nav className="cashier-nav" aria-label="Tampilan">
-              <a className="cashier-nav-item" href="/order">
-                Pelanggan
-              </a>
-              <a className="cashier-nav-item" href="/kitchen">
-                Dapur
-              </a>
-              <span className="cashier-nav-item cashier-nav-item--active">Kasir</span>
-              <a className="cashier-nav-item" href="/admin">
-                Admin
-              </a>
-            </nav>
+            <StaffNavbar current="cashier" allowWhenLoggedOut />
           </div>
         </header>
         <main className="cashier-main cashier-main--narrow">
@@ -739,18 +790,7 @@ export default function CashierPage() {
       <header className="cashier-topbar">
         <div className="cashier-topbar-inner">
           <span className="cashier-brand">Salera</span>
-          <nav className="cashier-nav" aria-label="Tampilan">
-            <a className="cashier-nav-item" href="/order">
-              Pelanggan
-            </a>
-            <a className="cashier-nav-item" href="/kitchen">
-              Dapur
-            </a>
-            <span className="cashier-nav-item cashier-nav-item--active">Kasir</span>
-            <a className="cashier-nav-item" href="/admin">
-              Admin
-            </a>
-          </nav>
+          <StaffNavbar current="cashier" allowWhenLoggedOut />
           <div className="cashier-user">
             <span className="cashier-muted cashier-small">
               {auth.user.username} ({auth.user.role})
@@ -1394,7 +1434,26 @@ export default function CashierPage() {
               <button type="submit" disabled={historyLoading}>
                 {historyLoading ? 'Memuat…' : 'Tampilkan'}
               </button>
+              <button
+                type="button"
+                disabled={rekapLoading !== null}
+                onClick={() => handleRecap('print')}
+              >
+                {rekapLoading === 'print' ? 'Menyiapkan…' : 'Cetak rekap'}
+              </button>
+              <button
+                type="button"
+                disabled={rekapLoading !== null}
+                onClick={() => handleRecap('pdf')}
+              >
+                {rekapLoading === 'pdf' ? 'Menyiapkan…' : 'Unduh PDF'}
+              </button>
             </form>
+            {rekapMessage && (
+              <p className="cashier-alert" role="status">
+                {rekapMessage}
+              </p>
+            )}
             {historyError && (
               <p className="cashier-alert cashier-alert--error" role="alert">
                 {historyError}

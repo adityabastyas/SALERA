@@ -1,0 +1,83 @@
+/* Navbar staf bersama: bahasa visual yang sama dengan nav lama di
+   dapur/kasir/admin (pil, sorotan halaman aktif), supaya halaman staf
+   tidak terasa berubah. Di halaman pelanggan navbar ini hanya muncul
+   kalau ada sesi staf di perangkat itu; bar-nya ramping, membungkus
+   (wrap) di layar sempit, dan tidak membuat scroll mendatar. */
+
+.staff-navbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.staff-navbar--customer {
+  padding: 8px 20px;
+  background: var(--surface2);
+  border-bottom: 1px solid var(--line);
+}
+
+.staff-navbar-item {
+  padding: 8px 12px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.staff-navbar-item--active {
+  background: var(--surface2);
+  color: var(--orange-dark);
+}
+
+.staff-navbar--customer .staff-navbar-item--active {
+  background: var(--surface);
+}
+
+button.staff-navbar-item {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font: inherit;
+  cursor: pointer;
+}
+
+.staff-navbar-user {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+.staff-navbar-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex-basis: 100%;
+  font-size: 0.9em;
+}
+
+.staff-navbar-confirm-text {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.staff-navbar-confirm-yes,
+.staff-navbar-confirm-no {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.staff-navbar-confirm-yes {
+  border-color: var(--orange);
+  background: var(--orange);
+  color: #fff;
+}

@@ -30,6 +30,8 @@ import {
   updateUser,
 } from '../../api/client.js'
 import MenuPhoto from '../../components/MenuPhoto.jsx'
+import StaffNavbar from '../../components/StaffNavbar.jsx'
+import { downloadRecapPdf, periodLabel, periodSlug, printRecap } from '../../api/rekap.js'
 import { photoForMenu } from '../../api/menuPhotos.js'
 import ConfirmDialog from '../../components/ConfirmDialog.jsx'
 import './AdminPage.css'
@@ -132,6 +134,7 @@ export default function AdminPage() {
   const [historyFrom, setHistoryFrom] = useState('')
   const [historyTo, setHistoryTo] = useState('')
   const [historyTable, setHistoryTable] = useState('')
+  const [rekapLoading, setRekapLoading] = useState(null)
 
   const [settingsForm, setSettingsForm] = useState({
     routing_mode: 'keduanya',
@@ -263,7 +266,11 @@ export default function AdminPage() {
       monday.setDate(d.getDate() - day)
       const sunday = new Date(monday)
       sunday.setDate(monday.getDate() + 6)
-      const fmt = (x) => x.toISOString().slice(0, 10)
+      // Komponen tanggal lokal, bukan toISOString (UTC): di Jepang
+      // (UTC+9) tengah malam lokal adalah hari UTC sebelumnya,
+      // sehingga minggu Senin-Minggu bergeser jadi Minggu-Sabtu.
+      const pad = (n) => String(n).padStart(2, '0')
+      const fmt = (x) => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`
       return { from: fmt(monday), to: fmt(sunday) }
     }
     if (historyMode === 'bulan' && historyMonth) {
@@ -304,6 +311,57 @@ export default function AdminPage() {
   useEffect(() => {
     if (auth && auth.user?.role === 'admin' && tab === 'history') loadAdminHistory()
   }, [auth, tab, loadAdminHistory])
+
+  // Cetak / unduh rekap dari filter form APA ADANYA saat tombol
+  // ditekan, dengan data segar limit 500. Tepat 500 baris berarti
+  // mungkin terpotong: rekap tetap dibuat, tapi ada peringatan di
+  // dokumen dan pemberitahuan di halaman. Hapus history tidak berubah.
+  async function handleRecap(kind) {
+    setHistoryError('')
+    setNotice('')
+    setRekapLoading(kind)
+    try {
+      const range = historyRange()
+      const rows = await getHistory({
+        table: historyTable.trim() || undefined,
+        from: range.from,
+        to: range.to,
+        limit: 500,
+      })
+      if (rows.length === 0) {
+        setNotice('Belum ada pembayaran untuk filter ini, tidak ada yang dicetak/diunduh.')
+        return
+      }
+      const filter = {
+        mode: historyMode,
+        day: historyDay,
+        month: historyMonth,
+        year: historyYear,
+        from: historyFrom,
+        to: historyTo,
+        table: historyTable,
+      }
+      const truncated = rows.length === 500
+      const args = {
+        rows,
+        period: periodLabel(filter),
+        slug: periodSlug(filter),
+        printedBy: `${auth.user.username} (${auth.user.role})`,
+        truncated,
+      }
+      if (kind === 'pdf') downloadRecapPdf(args)
+      else printRecap(args)
+      if (truncated) {
+        setNotice(
+          'Rekap terpotong pada 500 pembayaran terbaru untuk filter ini. Persempit periode atau filter meja untuk rekap yang lengkap.',
+        )
+      }
+    } catch (err) {
+      showError(err)
+    } finally {
+      setRekapLoading(null)
+    }
+  }
 
   async function handleDeleteHistoryItem(row) {
     setConfirmDialog({
@@ -905,20 +963,11 @@ export default function AdminPage() {
     return matchesSearch && matchesCategory
   })
 
-  const nav = (
-    <nav className="admin-nav" aria-label="Tampilan">
-      <a className="admin-nav-item" href="/order">
-        Pelanggan
-      </a>
-      <a className="admin-nav-item" href="/kitchen">
-        Dapur
-      </a>
-      <a className="admin-nav-item" href="/cashier">
-        Kasir
-      </a>
-      <span className="admin-nav-item admin-nav-item--active">Admin</span>
-    </nav>
-  )
+  // Navbar mengikuti akun yang login: admin melihat semua tautan,
+  // kasir yang membuka /admin melihat navbar kasir (tanpa tautan
+  // Admin polos, hanya "Masuk sebagai Admin" untuk ganti akun), dan
+  // layar login admin melihat navbar tamu staf.
+  const nav = <StaffNavbar current="admin" allowWhenLoggedOut />
 
   if (!auth) {
     return (
@@ -1709,6 +1758,20 @@ export default function AdminPage() {
               </label>
               <button type="button" onClick={loadAdminHistory}>
                 Muat ulang
+              </button>
+              <button
+                type="button"
+                disabled={rekapLoading !== null}
+                onClick={() => handleRecap('print')}
+              >
+                {rekapLoading === 'print' ? 'Menyiapkan…' : 'Cetak rekap'}
+              </button>
+              <button
+                type="button"
+                disabled={rekapLoading !== null}
+                onClick={() => handleRecap('pdf')}
+              >
+                {rekapLoading === 'pdf' ? 'Menyiapkan…' : 'Unduh PDF'}
               </button>
               {history.length > 0 && (
                 <button type="button" className="admin-button--danger" onClick={handleDeleteHistoryRange}>

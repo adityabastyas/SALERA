@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ConfirmDialog from '../../components/ConfirmDialog.jsx'
+import StaffNavbar from '../../components/StaffNavbar.jsx'
 import {
   ApiError,
   cancelOrder,
@@ -304,18 +305,7 @@ export default function KitchenPage() {
         <header className="kitchen-topbar">
           <div className="kitchen-topbar-inner">
             <span className="kitchen-brand">Salera</span>
-            <nav className="kitchen-nav" aria-label="Tampilan">
-              <a className="kitchen-nav-item" href="/order">
-                Pelanggan
-              </a>
-              <span className="kitchen-nav-item kitchen-nav-item--active">Dapur</span>
-              <a className="kitchen-nav-item" href="/cashier">
-                Kasir
-              </a>
-              <a className="kitchen-nav-item" href="/admin">
-                Admin
-              </a>
-            </nav>
+            <StaffNavbar current="kitchen" allowWhenLoggedOut />
           </div>
         </header>
         <main className="kitchen-main kitchen-main--narrow">
@@ -367,18 +357,7 @@ export default function KitchenPage() {
       <header className="kitchen-topbar">
         <div className="kitchen-topbar-inner">
           <span className="kitchen-brand">Salera</span>
-          <nav className="kitchen-nav" aria-label="Tampilan">
-            <a className="kitchen-nav-item" href="/order">
-              Pelanggan
-            </a>
-            <span className="kitchen-nav-item kitchen-nav-item--active">Dapur</span>
-            <a className="kitchen-nav-item" href="/cashier">
-              Kasir
-            </a>
-            <a className="kitchen-nav-item" href="/admin">
-              Admin
-            </a>
-          </nav>
+          <StaffNavbar current="kitchen" allowWhenLoggedOut />
           <div className="kitchen-user">
             <span className="muted small">
               {auth.user.username} ({auth.user.role})

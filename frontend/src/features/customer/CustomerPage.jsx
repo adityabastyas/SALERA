@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createOrder, finishTable, formatYen, getCategories, getMenu, getTableOrders, verifyTable } from '../../api/client.js'
 import MenuPhoto from '../../components/MenuPhoto.jsx'
 import NotFoundPage from '../../components/NotFoundPage.jsx'
+import StaffNavbar from '../../components/StaffNavbar.jsx'
 import ConfirmDialog from '../../components/ConfirmDialog.jsx'
 import './CustomerPage.css'
 
@@ -665,7 +666,12 @@ export default function CustomerPage() {
   // Link tidak valid (kode QR tidak cocok): tampilkan 404, tanpa menu
   // dan tanpa pilihan meja.
   if (!loading && linkState === 'invalid') {
-    return <NotFoundPage />
+    return (
+      <>
+        <StaffNavbar current="customer" />
+        <NotFoundPage />
+      </>
+    )
   }
 
   // Meja sudah Selesai: halaman terima kasih menggantikan seluruh menu.
@@ -676,6 +682,7 @@ export default function CustomerPage() {
   if (!loading && !loadError && linkState === 'valid' && finishedPage && table) {
     return (
       <div className="customer-page">
+        <StaffNavbar current="customer" />
         <header className="topbar">
           <div className="topbar-inner">
             <span className="brand">Salera</span>
@@ -700,6 +707,7 @@ export default function CustomerPage() {
 
   return (
     <div className="customer-page">
+      <StaffNavbar current="customer" />
       <header className="topbar">
         <div className="topbar-inner">
           <span className="brand">Salera</span>
