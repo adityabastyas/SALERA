@@ -86,6 +86,21 @@ export default function CustomerPage() {
   const [checkoutError, setCheckoutError] = useState('')
   const [lastSuccess, setLastSuccess] = useState(null)
 
+  // Sheet keranjang untuk HP: dibuka dari tombol Keranjang di kanan atas
+  // header (selalu terlihat) atau bar bawah, supaya checkout tidak perlu
+  // scroll melewati seluruh daftar menu. Di layar besar sheet tidak
+  // dipakai; keranjang tetap di sidebar kanan.
+  const [cartSheetOpen, setCartSheetOpen] = useState(false)
+
+  useEffect(() => {
+    if (!cartSheetOpen) return undefined
+    function onKeyDown(event) {
+      if (event.key === 'Escape') setCartSheetOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [cartSheetOpen])
+
   useEffect(() => {
     sessionStorage.setItem(storageKey('cart'), JSON.stringify(cart))
   }, [cart, tableNumber])
@@ -346,6 +361,84 @@ export default function CustomerPage() {
     return menuItem.stock >= 0 ? Math.max(1, menuItem.stock) : 99
   }
 
+  // Isi keranjang dipakai di dua tempat yang sama isinya: kartu keranjang
+  // di sidebar (layar besar) dan sheet keranjang di HP. Satu definisi
+  // supaya keduanya tidak bisa berbeda.
+  const cartBody = (
+    <>
+      {cart.length === 0 ? (
+        <p className="muted">Keranjang masih kosong. Pilih menu untuk mulai memesan.</p>
+      ) : (
+        <>
+          <ul className="cart-list">
+            {cart.map((line) => (
+              <li key={line.key} className="cart-line">
+                <div className="cart-line-main">
+                  <strong>{line.name}</strong>
+                  {line.optionLabels.map((label) => (
+                    <span key={label} className="cart-line-variant">
+                      {label}
+                    </span>
+                  ))}
+                  {line.note && <span className="cart-line-note">Catatan: {line.note}</span>}
+                  <span className="cart-line-price">
+                    {formatYen(line.unitPrice)} × {line.qty} ={' '}
+                    {formatYen(line.unitPrice * line.qty)}
+                  </span>
+                </div>
+                <div className="cart-line-actions">
+                  <button
+                    type="button"
+                    aria-label={`Kurangi ${line.name}`}
+                    onClick={() => changeQty(line.key, -1)}
+                  >
+                    −
+                  </button>
+                  <span>{line.qty}</span>
+                  <button
+                    type="button"
+                    aria-label={`Tambah ${line.name}`}
+                    onClick={() => changeQty(line.key, 1)}
+                  >
+                    +
+                  </button>
+                  <button
+                    type="button"
+                    className="remove-button"
+                    onClick={() => removeLine(line.key)}
+                  >
+                    Hapus
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <p className="cart-subtotal">
+            Subtotal <strong>{formatYen(cartSubtotal)}</strong>
+          </p>
+          <p className="muted small">
+            Tax dihitung saat checkout sesuai pengaturan, dan total pastinya
+            tampil di tagihan setelah pesanan terkirim. Harga dihitung ulang
+            server saat checkout.
+          </p>
+          {checkoutError && (
+            <p className="alert alert--error" role="alert">
+              {checkoutError}
+            </p>
+          )}
+          <button
+            type="button"
+            className="checkout-button"
+            disabled={checkingOut}
+            onClick={checkout}
+          >
+            {checkingOut ? 'Mengirim pesanan…' : `Checkout · ${cartCount} item`}
+          </button>
+        </>
+      )}
+    </>
+  )
+
   // Link tidak valid (kode QR tidak cocok): tampilkan 404, tanpa menu
   // dan tanpa pilihan meja.
   if (!loading && linkState === 'invalid') {
@@ -357,6 +450,16 @@ export default function CustomerPage() {
       <header className="topbar">
         <div className="topbar-inner">
           <span className="brand">Salera</span>
+          {table && (
+            <button
+              type="button"
+              className="cart-top-button"
+              onClick={() => setCartSheetOpen(true)}
+              aria-label={`Buka keranjang, ${cartCount} item`}
+            >
+              Keranjang{cartCount > 0 ? ` · ${cartCount} · ${formatYen(cartSubtotal)}` : ''}
+            </button>
+          )}
         </div>
       </header>
 
@@ -468,78 +571,9 @@ export default function CustomerPage() {
             </section>
 
             <aside className="side" id="keranjang">
-              <section className="card">
+              <section className="card cart-card">
                 <h2>Keranjang — Meja {table.number}</h2>
-                {cart.length === 0 ? (
-                  <p className="muted">Keranjang masih kosong. Pilih menu untuk mulai memesan.</p>
-                ) : (
-                  <>
-                    <ul className="cart-list">
-                      {cart.map((line) => (
-                        <li key={line.key} className="cart-line">
-                          <div className="cart-line-main">
-                            <strong>{line.name}</strong>
-                            {line.optionLabels.map((label) => (
-                              <span key={label} className="cart-line-variant">
-                                {label}
-                              </span>
-                            ))}
-                            {line.note && <span className="cart-line-note">Catatan: {line.note}</span>}
-                            <span className="cart-line-price">
-                              {formatYen(line.unitPrice)} × {line.qty} ={' '}
-                              {formatYen(line.unitPrice * line.qty)}
-                            </span>
-                          </div>
-                          <div className="cart-line-actions">
-                            <button
-                              type="button"
-                              aria-label={`Kurangi ${line.name}`}
-                              onClick={() => changeQty(line.key, -1)}
-                            >
-                              −
-                            </button>
-                            <span>{line.qty}</span>
-                            <button
-                              type="button"
-                              aria-label={`Tambah ${line.name}`}
-                              onClick={() => changeQty(line.key, 1)}
-                            >
-                              +
-                            </button>
-                            <button
-                              type="button"
-                              className="remove-button"
-                              onClick={() => removeLine(line.key)}
-                            >
-                              Hapus
-                            </button>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                    <p className="cart-subtotal">
-                      Subtotal <strong>{formatYen(cartSubtotal)}</strong>
-                    </p>
-                    <p className="muted small">
-                      Tax dihitung saat checkout sesuai pengaturan, dan total
-                      pastinya tampil di tagihan di bawah setelah pesanan
-                      terkirim. Harga dihitung ulang server saat checkout.
-                    </p>
-                    {checkoutError && (
-                      <p className="alert alert--error" role="alert">
-                        {checkoutError}
-                      </p>
-                    )}
-                    <button
-                      type="button"
-                      className="checkout-button"
-                      disabled={checkingOut}
-                      onClick={checkout}
-                    >
-                      {checkingOut ? 'Mengirim pesanan…' : `Checkout · ${cartCount} item`}
-                    </button>
-                  </>
-                )}
+                {cartBody}
               </section>
 
               <section className="card">
@@ -633,9 +667,54 @@ export default function CustomerPage() {
       </main>
 
       {cart.length > 0 && table && (
-        <a className="cart-bar" href="#keranjang">
+        <button
+          type="button"
+          className="cart-bar"
+          onClick={() => setCartSheetOpen(true)}
+        >
           {cartCount} item · {formatYen(cartSubtotal)} — Lihat keranjang
-        </a>
+        </button>
+      )}
+
+      {cartSheetOpen && table && (
+        <div className="cart-sheet-overlay" onClick={() => setCartSheetOpen(false)}>
+          <div
+            className="cart-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Keranjang Meja ${table.number}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="cart-sheet-head">
+              <h2>Keranjang — Meja {table.number}</h2>
+              <button
+                type="button"
+                className="modal-close"
+                onClick={() => setCartSheetOpen(false)}
+                aria-label="Tutup keranjang"
+              >
+                ×
+              </button>
+            </div>
+            {cartBody}
+            {lastSuccess && cart.length === 0 && (
+              <>
+                <p className="alert alert--success" role="status">
+                  Pesanan {lastSuccess.bill_code} terkirim. Totalnya{' '}
+                  {formatYen(lastSuccess.total)}. Bayar di kasir setelah selesai
+                  makan.
+                </p>
+                <button
+                  type="button"
+                  className="checkout-button"
+                  onClick={() => setCartSheetOpen(false)}
+                >
+                  Tutup
+                </button>
+              </>
+            )}
+          </div>
+        </div>
       )}
 
       {modalMenu && (

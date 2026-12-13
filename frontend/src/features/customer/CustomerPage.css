@@ -48,6 +48,30 @@
   max-width: 1180px;
   margin: 0 auto;
   padding: 0 20px 96px;
+  /* Pengaman scroll mendatar: isi yang sedikit lebih lebar dari kolom
+     dipotong di tepi, bukan membuat seluruh halaman bisa digeser ke
+     kanan. overflow-x: clip (bukan hidden) supaya bar kategori yang
+     sticky tetap nempel saat scroll. */
+  overflow-x: clip;
+}
+
+/* Tombol keranjang di kanan atas header: hanya untuk HP/tablet, di
+   layar besar keranjang sudah ada di sidebar kanan. Tombol ini selalu
+   terlihat di atas, jadi checkout tidak perlu scroll ke bawah. */
+.cart-top-button {
+  display: none;
+  border: 0;
+  background: var(--orange);
+  color: #fff;
+  border-radius: 999px;
+  padding: 8px 12px;
+  font-weight: 700;
+  font-size: 14px;
+  white-space: nowrap;
+  max-width: 62vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
 }
 
 .steps {
@@ -144,6 +168,14 @@
   align-items: start;
 }
 
+/* Kolom grid harus boleh menyusut sampai 0, kalau tidak isi yang
+   panjang (nama menu, baris keranjang) bisa mendorong kolom melewati
+   lebar layar dan halaman jadi bisa digeser ke kanan di HP. */
+.cust-layout > *,
+.menu-column {
+  min-width: 0;
+}
+
 .phone-head {
   background: linear-gradient(135deg, #ff7a2f, var(--orange-dark));
   color: #fff;
@@ -220,6 +252,8 @@
   box-shadow: var(--shadow);
   padding: 10px 12px;
   margin-top: 14px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .category-bar .category-pills {
@@ -257,6 +291,7 @@
   box-shadow: var(--shadow);
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .menu-photo {
@@ -287,6 +322,7 @@
 .menu-card-body h3 {
   margin: 0;
   font-size: 17px;
+  overflow-wrap: break-word;
 }
 
 .category-chip {
@@ -383,6 +419,8 @@
   flex-direction: column;
   gap: 2px;
   font-size: 14px;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .cart-line-variant,
@@ -469,6 +507,7 @@
   bottom: 16px;
   z-index: 20;
   display: none;
+  border: 0;
   background: var(--ink);
   color: #fff;
   text-decoration: none;
@@ -478,6 +517,43 @@
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
   max-width: calc(100vw - 32px);
   text-align: center;
+}
+
+/* Sheet keranjang HP: panel dari bawah, isinya bisa di-scroll sendiri,
+   tombol Checkout selalu di dalam panel, jadi tidak perlu scroll halaman
+   menu untuk checkout. */
+.cart-sheet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(44, 26, 16, 0.55);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px;
+}
+
+.cart-sheet {
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 20px;
+  width: 100%;
+  max-width: 520px;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  min-width: 0;
+}
+
+.cart-sheet-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 12px;
+}
+
+.cart-sheet-head h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
 }
 
 .modal-overlay {
@@ -593,11 +669,30 @@
 
 @media (max-width: 900px) {
   .cust-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .side {
     position: static;
+  }
+
+  /* Di HP/tablet keranjang hanya lewat sheet: tombol kanan atas dan
+     bar bawah. Kartu keranjang di bawah daftar menu disembunyikan
+     supaya tidak ada dua keranjang dan tidak perlu scroll ke bawah.
+     Kartu tagihan tetap tampil di bawah. */
+  .cart-top-button {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .cart-card {
+    display: none;
+  }
+
+  /* Header jadi setinggi tombol (64px), jadi bar kategori yang nempel
+     harus turun sejauh itu juga. */
+  .category-bar {
+    top: 64px;
   }
 
   .cart-bar {
@@ -630,7 +725,9 @@
   }
 
   .menu-grid {
-    grid-template-columns: 1fr 1fr;
+    /* minmax(0,1fr): kolom boleh menyusut di bawah lebar isi minimumnya,
+       supaya 2 kolom selalu pas di lebar HP dan tidak ada scroll ke kanan. */
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
 

@@ -130,7 +130,16 @@ dipegang frontend. Kalau suatu saat backend mengisi `image_url`,
   tagihan dari tampilan kasir.
 - Bar kategori nempel di bawah header saat scroll (kotak pencarian
   tetap di hero dan ikut hilang); tombol Tambah di HP melebar selebar
-  kartu di bawah harga.
+  kartu di bawah harga. Grid menu HP memakai `minmax(0,1fr)` dan kolom
+  grid boleh menyusut sampai 0, supaya 2 kolom selalu pas dan halaman
+  tidak bisa digeser ke kanan; hanya pil kategori yang boleh digeser
+  mendatar.
+- Di HP/tablet (≤900px), keranjang hanya lewat sheet: tombol Keranjang
+  di kanan atas header yang selalu terlihat, atau bar bawah, membuka
+  panel keranjang dengan tombol Checkout di dalamnya, jadi checkout
+  tidak perlu scroll melewati daftar menu. Kartu keranjang di bawah
+  daftar menu disembunyikan di ukuran itu; di layar besar keranjang
+  tetap di sidebar kanan.
 - Pelanggan hanya bisa membatalkan item selagi masih di keranjang
   (hapus baris / ubah jumlah). Setelah checkout tidak ada tombol batal
   di tampilan ini, sesuai aturan backend.
