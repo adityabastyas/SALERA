@@ -1,7 +1,7 @@
-# Salera Bridge (APK Android)
+# Salira Bridge (APK Android)
 
-APK kecil yang menjadi perantara antara browser Salera di tablet
-Android dan printer thermal USB di tablet yang sama. Salera web
+APK kecil yang menjadi perantara antara browser Salira di tablet
+Android dan printer thermal USB di tablet yang sama. Salira web
 (VPS) tidak bisa berbicara langsung ke printer USB, dan browser
 tidak bisa mengirim perintah ESC/POS mentah — bridge inilah yang
 menerima perintah cetak JSON dari browser lewat alamat lokal
@@ -14,14 +14,14 @@ dan mengirimkannya lewat USB ke printer.
   USB, dengan pilihan peran Kasir/Dapur, layanan foreground,
   autostart saat boot, dan tombol tes cetak.
 - **Bukan:** aplikasi kasir, aplikasi dapur, penyimpan pesanan atau
-  riwayat. Semua urusan kasir/dapur tetap di browser Salera. Bridge
+  riwayat. Semua urusan kasir/dapur tetap di browser Salira. Bridge
   tidak menyimpan data apa pun selain 200 `job_id` terakhir (untuk
   idempotensi) dan status pekerjaan terakhir.
 - **Peran:** Kasir mencetak struk + membuka laci; Dapur mencetak
   tiket saja, tanpa laci. Peran dipilih di layar APK dan bertahan
   di SharedPreferences. Satu perangkat, satu peran.
 - **Fallback:** kalau bridge tidak jalan, tidak terjangkau, atau
-  printer tidak siap, Salera web jatuh kembali ke cetak browser
+  printer tidak siap, Salira web jatuh kembali ke cetak browser
   Batch D (dialog pilih printer). Pemesanan dan pembayaran tidak
   pernah diblokir oleh bridge.
 
@@ -32,7 +32,7 @@ dan mengirimkannya lewat USB ke printer.
 > karakter `¥`, barcode Code128, penemuan USB di balik hub, dan
 > perilaku HTTPS→localhost di Chrome tablet semuanya UNTESTED.
 
-## Cara Salera berbicara dengan bridge
+## Cara Salira berbicara dengan bridge
 
 Kontrak lengkapnya ada di [`PROTOCOL.md`](PROTOCOL.md): endpoint
 `GET /status`, `POST /print`, `OPTIONS` preflight, header
@@ -48,7 +48,7 @@ cetak browser kalau gagal).
 2. Di tablet, buka file APK-nya. Kalau Android menolak pemasangan
    dari sumber tak dikenal, izinkan "Instal aplikasi tak dikenal"
    untuk aplikasi berkas/browser yang membukanya, lalu ulangi.
-3. Buka **Salera Bridge**. Pilih peran perangkat ini:
+3. Buka **Salira Bridge**. Pilih peran perangkat ini:
    **Kasir** di tablet kasir, **Dapur** di perangkat dapur (nanti,
    kalau printer dapur sudah ada).
 4. Tekan **Cari printer**. Pilih perangkat USB printer dari daftar
@@ -58,14 +58,14 @@ cetak browser kalau gagal).
    bridge tidak bisa menulis ke printer.
 6. Tekan **Tes cetak**. Struk/tiket tes harus keluar dari printer.
    Tes cetak TIDAK membuka laci.
-7. Tekan **Buka pengaturan baterai** dan kecualikan Salera Bridge
+7. Tekan **Buka pengaturan baterai** dan kecualikan Salira Bridge
    dari penghemat baterai, supaya Android tidak mematikan
    bridge-nya diam-diam.
 8. Pastikan bridge jalan otomatis setelah restart: restart tablet,
-   tunggu sampai notifikasi "Salera Bridge berjalan" muncul, lalu
-   buka Salera Bridge dan tekan **Muat ulang status** — harus
+   tunggu sampai notifikasi "Salira Bridge berjalan" muncul, lalu
+   buka Salira Bridge dan tekan **Muat ulang status** — harus
    tertulis "Bridge jalan".
-9. Di layar Kasir/Dapur Salera, indikator status harus tertulis
+9. Di layar Kasir/Dapur Salira, indikator status harus tertulis
    **Printer: Bridge**. Kalau tertulis **Printer: Browser**, bridge
    belum terjangkau atau printer belum terhubung; cetak tetap
    jalan lewat dialog browser.
@@ -119,16 +119,16 @@ Catatan:
 
 | Gejala | Kemungkinan penyebab / langkah |
 |---|---|
-| Salera menulis "Printer: Browser" | Bridge belum jalan (buka APK, tekan Mulai bridge), port tidak cocok, atau printer belum terhubung. Periksa status di layar APK. |
+| Salira menulis "Printer: Browser" | Bridge belum jalan (buka APK, tekan Mulai bridge), port tidak cocok, atau printer belum terhubung. Periksa status di layar APK. |
 | "Printer: Bridge" tapi tidak tercetak | Peran APK salah (kasir vs dapur) — bridge menjawab `role_mismatch` dan web jatuh ke browser. Ganti peran di APK. |
 | Printer tidak ditemukan di "Cari printer" | Kabel/hub lepas, tablet tidak mendukung USB host/OTG lewat hub itu, atau perangkat butuh colok langsung tanpa hub untuk percobaan pertama. Coba colok printer langsung ke tablet (tanpa hub) untuk mengisolasi. |
 | Popup izin USB tidak muncul / ditolak | Buka APK, tekan Cari printer, pilih lagi, dan tekan Izinkan. Kalau pernah menekan "tolak", hapus data aplikasi atau cabut-colok USB-nya. |
 | Bridge mati setelah tablet restart | Autostart ditahan produsen tablet. Periksa pengaturan autostart/peluncuran aplikasi di Pengaturan tablet, dan pastikan pengecualian baterai sudah diberikan. |
 | Struk tercetak tapi `¥` jadi `?`/aneh | Codepage printer tidak memuat `¥` (UNTESTED). Catat hasil cetaknya, jangan ubah kode di tempat: laporkan apa yang tercetak supaya encoding/codepage diputuskan dari bukti. |
 | Barcode tidak bisa di-scan | Barcode Code128 UNTESTED dengan scanner kasir. Coba pindai struk tes; kalau gagal, catat jarak/ukuran dan laporkan. Jangan ganti ke pola visual Batch D tanpa keputusan. |
-| Laci tidak terbuka | Laci hanya terbuka untuk struk kasir, peran kasir, `kick_drawer=true`, dan saklar laci ON di pengaturan Salera. Tes cetak memang tidak membuka laci. Periksa kabel laci ke printer (port DK). |
+| Laci tidak terbuka | Laci hanya terbuka untuk struk kasir, peran kasir, `kick_drawer=true`, dan saklar laci ON di pengaturan Salira. Tes cetak memang tidak membuka laci. Periksa kabel laci ke printer (port DK). |
 | Struk tercetak dua kali | Seharusnya tidak: job_id otomatis deterministik dan dideduplikasi bridge. Kalau terjadi, catat job_id dari log APK dan laporkan; jangan menekan Cetak berulang tanpa memeriksa printer. |
-| Halaman Salera HTTPS memblokir bridge | Chrome Private Network Access. Bridge sudah mengirim header PNA, tetapi perilaku di Chrome tablet asli UNTESTED. Kalau terblokir, fallback cetak browser yang dipakai sampai solusinya dibuktikan. |
+| Halaman Salira HTTPS memblokir bridge | Chrome Private Network Access. Bridge sudah mengirim header PNA, tetapi perilaku di Chrome tablet asli UNTESTED. Kalau terblokir, fallback cetak browser yang dipakai sampai solusinya dibuktikan. |
 
 ## Daftar uji di restoran (wajib sebelum dipakai sungguhan)
 
@@ -137,7 +137,7 @@ per nomor:
 
 1. Pasang APK, pilih peran **Kasir**, beri izin USB, tekan Tes
    cetak — struk tes keluar, terpotong, teks terbaca, `¥` benar.
-2. Buka Salera di Chrome tablet, login kasir — indikator tertulis
+2. Buka Salira di Chrome tablet, login kasir — indikator tertulis
    **Printer: Bridge**.
 3. Bayar satu tagihan sampai lunas — struk keluar otomatis tanpa
    dialog, terpotong, isi benar (item, Tax, dibayar/kembalian,
@@ -154,7 +154,7 @@ per nomor:
    harus jatuh ke cetak browser (dialog), pembayaran tetap
    berhasil.
 7. Restart tablet — notifikasi bridge muncul sendiri, indikator
-   Salera kembali **Printer: Bridge**, tanpa membuka APK.
+   Salira kembali **Printer: Bridge**, tanpa membuka APK.
 8. (Nanti, kalau printer dapur ada) Pasang APK yang sama di
    perangkat dapur dengan peran **Dapur**, checkout dari HP
    pelanggan — tiket keluar di printer dapur, laci kasir TIDAK

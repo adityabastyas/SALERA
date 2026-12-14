@@ -21,7 +21,7 @@ func CheckPassword(password, hash string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
 }
 
-// Claims adalah isi token JWT Salera.
+// Claims adalah isi token JWT Salira.
 type Claims struct {
 	UserID   int64  `json:"user_id"`
 	Username string `json:"username"`

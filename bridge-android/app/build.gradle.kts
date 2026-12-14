@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "id.salera.bridge"
+    namespace = "id.salira.bridge"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "id.salera.bridge"
+        applicationId = "id.salira.bridge"
         minSdk = 26
         targetSdk = 34
         versionCode = 1

@@ -974,7 +974,7 @@ export default function AdminPage() {
       <div className="admin-page">
         <header className="admin-topbar">
           <div className="admin-topbar-inner">
-            <span className="admin-brand">Salera</span>
+            <span className="admin-brand">Salira</span>
             {nav}
           </div>
         </header>
@@ -1014,7 +1014,7 @@ export default function AdminPage() {
       <div className="admin-page">
         <header className="admin-topbar">
           <div className="admin-topbar-inner">
-            <span className="admin-brand">Salera</span>
+            <span className="admin-brand">Salira</span>
             {nav}
             <div className="admin-user">
               <span className="admin-muted admin-small">
@@ -1046,7 +1046,7 @@ export default function AdminPage() {
     <div className="admin-page">
       <header className="admin-topbar">
         <div className="admin-topbar-inner">
-          <span className="admin-brand">Salera</span>
+          <span className="admin-brand">Salira</span>
           {nav}
           <div className="admin-user">
             <span className="admin-muted admin-small">
@@ -1060,7 +1060,7 @@ export default function AdminPage() {
       </header>
       <main className="admin-main">
         <div className="admin-head">
-          <h1>Admin Salera</h1>
+          <h1>Admin Salira</h1>
           <p className="admin-muted">Kelola meja, menu, pengaturan, user, dan history dari satu halaman. Admin punya kendali penuh, termasuk hapus history.</p>
         </div>
 

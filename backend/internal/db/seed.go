@@ -1,4 +1,4 @@
-// Seed: data awal Salera. Hanya jalan kalau tabel users masih kosong,
+// Seed: data awal Salira. Hanya jalan kalau tabel users masih kosong,
 // jadi aman dijalankan berulang kali (tidak menduplikasi data).
 // Password TIDAK ditulis hash-nya sebagai konstanta: hash bcrypt dibuat
 // di sini saat seed, dari password polos di bawah, lalu disimpan hash-nya.

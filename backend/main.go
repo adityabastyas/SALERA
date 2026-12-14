@@ -1,11 +1,11 @@
-// Salera backend — Stage 2 (tanpa Docker).
+// Salira backend — Stage 2 (tanpa Docker).
 //
 // Jalankan dari folder backend:
 //
 //	go run .
 //
 // Server mendengarkan di PORT (default 8080) dan memakai SQLite di
-// DATABASE_PATH (default salera.db di folder ini). Skema dijalankan
+// DATABASE_PATH (default salira.db di folder ini). Skema dijalankan
 // otomatis saat start, dan data awal diisi kalau database masih kosong.
 // Semua penjelasan cara jalan ada di README.md.
 package main
@@ -18,9 +18,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"salera-backend/internal/db"
-	"salera-backend/internal/handlers"
-	"salera-backend/internal/sse"
+	"salira-backend/internal/db"
+	"salira-backend/internal/handlers"
+	"salira-backend/internal/sse"
 )
 
 //go:embed migrations/001_schema.sql
@@ -41,7 +41,7 @@ func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
 
-	dbPath := getEnv("DATABASE_PATH", "salera.db")
+	dbPath := getEnv("DATABASE_PATH", "salira.db")
 	conn, err := db.Open(dbPath)
 	if err != nil {
 		logger.Error("gagal membuka database", "path", dbPath, "error", err)
@@ -96,7 +96,7 @@ func main() {
 
 	port := getEnv("PORT", "8080")
 	addr := ":" + port
-	logger.Info("Salera backend jalan", "addr", addr, "db", dbPath)
+	logger.Info("Salira backend jalan", "addr", addr, "db", dbPath)
 	if err := http.ListenAndServe(addr, corsMiddleware(loggingMiddleware(mux))); err != nil {
 		logger.Error("server berhenti", "error", err)
 		os.Exit(1)

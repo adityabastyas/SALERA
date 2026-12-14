@@ -1,4 +1,4 @@
-// Package handlers: semua endpoint HTTP Salera.
+// Package handlers: semua endpoint HTTP Salira.
 // Setiap handler membaca/menulis JSON dan SQL polos, tanpa ORM.
 package handlers
 
@@ -16,9 +16,9 @@ import (
 	"strconv"
 	"strings"
 
-	"salera-backend/internal/auth"
-	"salera-backend/internal/db"
-	"salera-backend/internal/sse"
+	"salira-backend/internal/auth"
+	"salira-backend/internal/db"
+	"salira-backend/internal/sse"
 )
 
 // Server membawa semua yang dibutuhkan handler: database, broker SSE,
@@ -143,7 +143,7 @@ func (s *Server) taxSettings() (enabled bool, percent int, label string) {
 
 // routingMode membaca mode kirim pesanan: dapur | kasir | keduanya.
 // printerSettings membaca pengaturan printer & laci dari tabel settings.
-// Default-nya mengikuti hardware yang ada di meja kasir Salera (foto
+// Default-nya mengikuti hardware yang ada di meja kasir Salira (foto
 // 2026-12-12): printer thermal HS-KH80UL, lebar 80mm, ESC/POS, USB,
 // duduk di atas laci uang dan tersambung ke tablet kasir lewat hub USB.
 // Printer dapur belum terpasang, jadi default-nya nonaktif.
@@ -206,7 +206,7 @@ func (s *Server) customerURL(tableNumber int) string {
 // Hanya 32 karakter pertama yang dipakai, cukup untuk QR yang dicetak.
 func (s *Server) tableLinkKey(tableNumber int) string {
 	mac := hmac.New(sha256.New, []byte(s.TableLinkSecret))
-	_, _ = mac.Write([]byte(fmt.Sprintf("salera-table:%d", tableNumber)))
+	_, _ = mac.Write([]byte(fmt.Sprintf("salira-table:%d", tableNumber)))
 	return hex.EncodeToString(mac.Sum(nil))[:32]
 }
 

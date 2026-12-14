@@ -1,4 +1,4 @@
-# Foto menu untuk frontend Salera
+# Foto menu untuk frontend Salira
 
 Salin 13 file foto dari prototype (folder `assets/` di prototype) ke
 folder ini, **tanpa mengubah nama file, ekstensi, atau isinya**:

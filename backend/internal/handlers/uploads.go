@@ -2,7 +2,7 @@
 // menyimpannya di folder lokal (default: uploads/ di folder backend) dan
 // mengembalikan path /uploads/<nama-acak>. Path itu disimpan di kolom
 // image_url menu. Folder uploads TIDAK masuk Git, sama seperti database:
-// saat pindah ke VPS, folder ini ikut dipindah/dibackup bersama salera.db.
+// saat pindah ke VPS, folder ini ikut dipindah/dibackup bersama salira.db.
 // Foto hanya bisa diakses publik lewat GET /uploads/{nama} — pelanggan
 // perlu melihat foto menu tanpa login, seperti foto bawaan di frontend.
 package handlers

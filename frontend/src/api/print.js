@@ -6,7 +6,7 @@
 // bawah ini bisa dibaca scanner fisik.
 //
 // Sejak tahap bridge, fungsi printKitchenTicket/printReceipt di bawah
-// MENCOba dulu bridge ESC/POS lokal (APK "Salera Bridge" di tablet
+// MENCOba dulu bridge ESC/POS lokal (APK "Salira Bridge" di tablet
 // yang sama dengan printer, lihat ../bridge-android/PROTOCOL.md) dan
 // jatuh kembali ke template cetak browser di file ini kalau bridge
 // gagal dengan alasan apa pun. Template browser di bawah ini tetap
@@ -150,7 +150,7 @@ function enqueuePrint(html) {
 // di sini; yang tampil adalah waktu tiket dicetak.
 function printKitchenTicketViaBrowser(order) {
   const body = `
-    <h1>Salera — DAPUR</h1>
+    <h1>Salira — DAPUR</h1>
     <p class="center"><strong>Meja ${order.table_number}</strong> · ${escapeHtml(order.bill_code)}</p>
     <hr>
     <table>${itemsRows(order.items)}</table>
@@ -167,7 +167,7 @@ export function printReceiptViaBrowser(bill, payment, paymentTimeLabel) {
   const paid = payment.amount_paid ?? payment.amountPaid ?? 0
   const change = payment.change ?? 0
   const body = `
-    <h1>Salera</h1>
+    <h1>Salira</h1>
     <h2>Struk Pembayaran</h2>
     <p class="center"><strong>Meja ${bill.table_number}</strong> · ${escapeHtml(bill.bill_code)}</p>
     <hr>
@@ -181,7 +181,7 @@ export function printReceiptViaBrowser(bill, payment, paymentTimeLabel) {
     <p class="barcode-code">${escapeHtml(bill.bill_code)}</p>
     <p class="center note">Waktu bayar: ${escapeHtml(paymentTimeLabel || printTimeLabel())}</p>
     <p class="center note">Waktu cetak: ${printTimeLabel()}</p>
-    <p class="center"><strong>Terima kasih sudah makan di Salera</strong></p>`
+    <p class="center"><strong>Terima kasih sudah makan di Salira</strong></p>`
   return enqueuePrint(documentHtml(`Struk ${bill.bill_code}`, body))
 }
 

@@ -1,4 +1,4 @@
-# Frontend Salera — Tahap 3
+# Frontend Salira — Tahap 3
 
 ## Status
 
@@ -29,7 +29,7 @@
   tercetak otomatis lewat cetak browser kalau saklar printer kasir ON,
   plus tombol Cetak struk di panel sukses; struk memuat item, Tax,
   dibayar/kembalian, waktu bayar, waktu cetak, dan "Terima kasih sudah
-  makan di Salera". Cetak fisik ESC/POS dan buka laci diuji terpisah
+  makan di Salira". Cetak fisik ESC/POS dan buka laci diuji terpisah
   dengan hardware HS-KH80UL. Pesanan manual hanya untuk role
   kasir; admin yang login hanya bisa membuka tagihan, membayar, dan
   melihat history (tanpa tombol hapus history). Filter history lengkap:
@@ -54,7 +54,7 @@
   rahasia meja (`/order?table=N&key=K`) dan diverifikasi backend
   sebelum menu ditampilkan — link yang diubah nomor mejanya menampilkan
   halaman 404. Harga ditampilkan dalam yen (`¥1.000`). Semua konfirmasi
-  penting di dapur, kasir, dan Admin memakai popup buatan Salera, bukan
+  penting di dapur, kasir, dan Admin memakai popup buatan Salira, bukan
   popup bawaan browser. Alamat `/kitchen`, `/cashier`, dan `/admin`
   tetap bisa dibuka staf dengan login lewat ketik alamat atau bookmark.
 
@@ -163,7 +163,7 @@ untuk menu contoh yang belum punya foto upload.
   Tagihan di sheet HP) mengunci meja di server lewat `POST
   /api/tables/{id}/finish`, lalu menghapus keranjang + riwayat pesanan
   HANYA di HP itu dan menampilkan halaman "Terima kasih sudah makan di
-  Salera" menggantikan menu; link lama tidak bisa dipakai pesan lagi
+  Salira" menggantikan menu; link lama tidak bisa dipakai pesan lagi
   sampai kasir melunasi atau membuka kunci meja (tombol Buka kunci meja
   ada di kasir dan Admin). Tagihan di kasir dan history Admin tetap utuh.
   HP yang baru scan QR saat meja sudah terisi dan bertagihan melihat
@@ -171,7 +171,7 @@ untuk menu contoh yang belum punya foto upload.
   harus menekan "Ya, saya satu meja dengan mereka" sebelum melihat menu.
   Pesanan yang sudah lunas di kasir tidak lagi dihitung di total yang
   belum dibayar dan tampil dicoret dengan keterangan sudah dibayar.
-  Setelah checkout, tampil popup Salera "Pesanan terkirim" (kode tagihan,
+  Setelah checkout, tampil popup Salira "Pesanan terkirim" (kode tagihan,
   total, dan bayar di kasir); sheet TIDAK langsung pindah ke tab Tagihan,
   supaya pelanggan yang masih mau pesan lagi tidak salah tekan tombol
   Selesai & Bayar di Kasir. Dari popup, pelanggan memilih Lanjut Pesan

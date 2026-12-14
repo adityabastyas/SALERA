@@ -136,7 +136,7 @@ export default function CashierPage() {
   }, [])
   // Bunyi: tersimpan per layar di localStorage kasir ini.
   const [muted, setMuted] = useState(
-    () => localStorage.getItem('salera:cashier:sound_muted') === '1',
+    () => localStorage.getItem('salira:cashier:sound_muted') === '1',
   )
   const mutedRef = useRef(muted)
   const seenOrderIdsRef = useRef(new Set())
@@ -535,9 +535,9 @@ export default function CashierPage() {
     const next = !muted
     setMuted(next)
     mutedRef.current = next
-    if (next) localStorage.setItem('salera:cashier:sound_muted', '1')
+    if (next) localStorage.setItem('salira:cashier:sound_muted', '1')
     else {
-      localStorage.removeItem('salera:cashier:sound_muted')
+      localStorage.removeItem('salira:cashier:sound_muted')
       unlockSound()
       playOrderSound(false)
     }
@@ -736,7 +736,7 @@ export default function CashierPage() {
       <div className="cashier-page">
         <header className="cashier-topbar">
           <div className="cashier-topbar-inner">
-            <span className="cashier-brand">Salera</span>
+            <span className="cashier-brand">Salira</span>
             <StaffNavbar current="cashier" allowWhenLoggedOut />
           </div>
         </header>
@@ -789,7 +789,7 @@ export default function CashierPage() {
     <div className="cashier-page">
       <header className="cashier-topbar">
         <div className="cashier-topbar-inner">
-          <span className="cashier-brand">Salera</span>
+          <span className="cashier-brand">Salira</span>
           <StaffNavbar current="cashier" allowWhenLoggedOut />
           <div className="cashier-user">
             <span className="cashier-muted cashier-small">

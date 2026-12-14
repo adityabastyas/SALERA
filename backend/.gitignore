@@ -1,9 +1,9 @@
 .env
-salera.db
-salera.db-wal
-salera.db-shm
-salera
-salera.exe
+salira.db
+salira.db-wal
+salira.db-shm
+salira
+salira.exe
 # Foto menu hasil upload (Batch C): tidak masuk Git, ikut dibackup
 # bersama database saat pindah ke VPS.
 uploads/

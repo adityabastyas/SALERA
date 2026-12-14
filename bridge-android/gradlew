@@ -1,5 +1,5 @@
 #!/bin/sh
-# Gradle Wrapper sederhana untuk Salera Bridge.
+# Gradle Wrapper sederhana untuk Salira Bridge.
 #
 # 1) Kalau Gradle sudah terpasang di sistem (PATH), pakai itu.
 # 2) Kalau belum, unduh distribusi Gradle 8.5 (lihat

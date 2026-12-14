@@ -228,7 +228,7 @@ export function printRecap({ rows = [], period = '', printedBy = '-', truncated 
     )
     .join('')
   const html = `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8">
-<title>Salera — Rekap Penjualan</title><style>
+<title>Salira — Rekap Penjualan</title><style>
   @page { size: A4 portrait; margin: 12mm; }
   * { box-sizing: border-box; }
   body { font-family: Arial, Helvetica, sans-serif; color: #111; margin: 0; }
@@ -246,7 +246,7 @@ export function printRecap({ rows = [], period = '', printedBy = '-', truncated 
   td.c, th.c { text-align: center; }
   tfoot td { font-weight: bold; border-top: 2px solid #999; }
 </style></head><body>
-  <h1>Salera — Rekap Penjualan</h1>
+  <h1>Salira — Rekap Penjualan</h1>
   <p>${escapeHtml(period)}</p>
   <p class="muted">Dicetak ${escapeHtml(formatDateTime(printedAt || new Date()))} oleh ${escapeHtml(printedBy || '-')}</p>
   ${truncated ? `<p class="warning">${escapeHtml(TRUNCATED_WARNING)}</p>` : ''}
@@ -422,7 +422,7 @@ export function buildRecapPdfBytes({
 
   // Halaman pertama: judul, periode, ringkasan, lalu tabel.
   ops = []
-  text(margin, 800, 'F2', 16, 'Salera — Rekap Penjualan')
+  text(margin, 800, 'F2', 16, 'Salira — Rekap Penjualan')
   text(margin, 780, 'F1', 11, period)
   text(
     margin,
@@ -458,7 +458,7 @@ export function buildRecapPdfBytes({
   function newPage() {
     pages.push(ops)
     ops = []
-    text(margin, 800, 'F2', 11, 'Salera — Rekap Penjualan (lanjutan)')
+    text(margin, 800, 'F2', 11, 'Salira — Rekap Penjualan (lanjutan)')
     text(margin, 784, 'F1', 9, period, 0.35)
     y = tableHeader(762)
   }
@@ -550,7 +550,7 @@ export function downloadRecapPdf({
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = `salera-rekap-${slug || 'rekap'}.pdf`
+  link.download = `salira-rekap-${slug || 'rekap'}.pdf`
   document.body.appendChild(link)
   link.click()
   link.remove()

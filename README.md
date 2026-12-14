@@ -1,6 +1,6 @@
-# Salera
+# Salira
 
-Sistem pemesanan restoran Salera. Pelanggan scan QR di tiap meja dan pesan
+Sistem pemesanan restoran Salira. Pelanggan scan QR di tiap meja dan pesan
 dari HP, pesanan masuk ke layar dapur dan/atau kasir, kasir memproses
 pembayaran tunai dan history-nya. Admin mengelola meja, menu, dan pengguna.
 
@@ -9,7 +9,7 @@ Bahasa Indonesia.
 
 ## Status
 
-- **Prototype UI:** sudah jadi sebagai Space "Salera UI Prototype"
+- **Prototype UI:** sudah jadi sebagai Space "Salira UI Prototype"
   (satu file HTML, data contoh). Dipakai untuk melihat tampilan dulu.
 - **Backend Tahap 2:** sudah jadi dan dites di `backend/` (Go + SQLite,
   tanpa Docker). Lihat `backend/README.md`.
@@ -21,7 +21,7 @@ Bahasa Indonesia.
 ## Struktur repo (monorepo)
 
 ```
-salera/
+salira/
   README.md            # File ini.
   .gitignore           # Aturan abaikan untuk seluruh repo.
   backend/             # API Go + SQLite. Lihat backend/README.md.
@@ -126,14 +126,14 @@ Muse tidak bisa push langsung ke GitHub Aditya. Jadi alurnya:
 
 ## Pertama kali di komputer baru (VS Code + GitHub)
 
-Jalankan sekali saja, di folder `salera/` di komputermu. Ganti
+Jalankan sekali saja, di folder `salira/` di komputermu. Ganti
 `USERNAME` dan `NAMA-REPO` dengan punyamu. Kalau repo GitHub-nya
 sudah dibuat kosong, pakai perintah ini:
 
 ```bash
 git init
 git add .
-git commit -m "chore: struktur awal salera (backend tahap 2 + kerangka frontend)"
+git commit -m "chore: struktur awal salira (backend tahap 2 + kerangka frontend)"
 git branch -M main
 git remote add origin https://github.com/USERNAME/NAMA-REPO.git
 git push -u origin main

@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"net/http"
 
-	"salera-backend/internal/auth"
+	"salira-backend/internal/auth"
 )
 
 // POST /api/auth/login — publik. Body: {username, password}.

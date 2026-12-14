@@ -1,10 +1,10 @@
-// Klien bridge ESC/POS Salera.
+// Klien bridge ESC/POS Salira.
 //
-// Bridge adalah program kecil (APK Android "Salera Bridge") yang jalan
+// Bridge adalah program kecil (APK Android "Salira Bridge") yang jalan
 // di perangkat yang sama dengan printer thermal, mendengarkan HTTP di
 // alamat lokal (default http://127.0.0.1:8765), dan menerjemahkan
 // perintah cetak JSON menjadi perintah ESC/POS mentah lewat USB.
-// Lihat ~/workspace/salera/bridge-android/PROTOCOL.md untuk skema
+// Lihat ~/workspace/salira/bridge-android/PROTOCOL.md untuk skema
 // lengkapnya.
 //
 // Kalau bridge tidak terjangkau (belum dipasang, belum jalan, printer
@@ -16,7 +16,7 @@
 
 export const BRIDGE_DEFAULT_URL = 'http://127.0.0.1:8765'
 
-const BRIDGE_URL_KEY = 'salera_bridge_url'
+const BRIDGE_URL_KEY = 'salira_bridge_url'
 
 export function getBridgeUrl() {
   try {

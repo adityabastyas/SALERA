@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"salera-backend/internal/db"
+	"salira-backend/internal/db"
 )
 
 // PrinterSettings: pengaturan printer & laci.
@@ -243,6 +243,6 @@ func (s *Server) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 // Health: GET /api/health — publik, untuk cek server hidup.
 func (s *Server) Health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{
-		"status": "ok", "service": "salera-backend", "version": "0.1.0",
+		"status": "ok", "service": "salira-backend", "version": "0.1.0",
 	})
 }

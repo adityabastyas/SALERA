@@ -81,7 +81,7 @@ export default function KitchenPage() {
   const loadedOnceRef = useRef(false)
   // Bunyi: tersimpan per layar di localStorage dapur ini.
   const [muted, setMuted] = useState(
-    () => localStorage.getItem('salera:kitchen:sound_muted') === '1',
+    () => localStorage.getItem('salira:kitchen:sound_muted') === '1',
   )
   const mutedRef = useRef(muted)
   const [printNotice, setPrintNotice] = useState('')
@@ -219,9 +219,9 @@ export default function KitchenPage() {
     const next = !muted
     setMuted(next)
     mutedRef.current = next
-    if (next) localStorage.setItem('salera:kitchen:sound_muted', '1')
+    if (next) localStorage.setItem('salira:kitchen:sound_muted', '1')
     else {
-      localStorage.removeItem('salera:kitchen:sound_muted')
+      localStorage.removeItem('salira:kitchen:sound_muted')
       unlockSound()
       playOrderSound(false)
     }
@@ -304,7 +304,7 @@ export default function KitchenPage() {
       <div className="kitchen-page">
         <header className="kitchen-topbar">
           <div className="kitchen-topbar-inner">
-            <span className="kitchen-brand">Salera</span>
+            <span className="kitchen-brand">Salira</span>
             <StaffNavbar current="kitchen" allowWhenLoggedOut />
           </div>
         </header>
@@ -356,7 +356,7 @@ export default function KitchenPage() {
     <div className="kitchen-page">
       <header className="kitchen-topbar">
         <div className="kitchen-topbar-inner">
-          <span className="kitchen-brand">Salera</span>
+          <span className="kitchen-brand">Salira</span>
           <StaffNavbar current="kitchen" allowWhenLoggedOut />
           <div className="kitchen-user">
             <span className="muted small">

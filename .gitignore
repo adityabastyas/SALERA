@@ -1,4 +1,4 @@
-# Salera — abaikan file lokal, rahasia, dan hasil build.
+# Salira — abaikan file lokal, rahasia, dan hasil build.
 # File ini dibaca dari root repo. Aturan di backend/.gitignore tetap berlaku
 # untuk folder backend, aturan di sini untuk seluruh repo.
 
@@ -10,10 +10,10 @@
 *.db-shm
 
 # Hasil build Go dan React.
-salera
-salera.exe
-backend/salera
-backend/salera.exe
+/salira
+/salira.exe
+backend/salira
+backend/salira.exe
 frontend/dist/
 frontend/build/
 frontend/.vite/

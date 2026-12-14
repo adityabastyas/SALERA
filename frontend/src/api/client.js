@@ -1,4 +1,4 @@
-// Satu tempat untuk semua panggilan API backend Salera.
+// Satu tempat untuk semua panggilan API backend Salira.
 // Pelanggan tidak login, jadi tidak ada token di fungsi publik di atas.
 // Fungsi staf di bawah memakai token JWT dari login (POST /api/auth/login):
 // backend hanya punya role admin dan kasir, jadi layar dapur/kasir/admin
@@ -110,7 +110,7 @@ export function formatYen(amount) {
 
 // --- Auth & endpoint staf (dapur, kasir, admin) ---
 
-const STAFF_AUTH_KEY = 'salera:staff:auth'
+const STAFF_AUTH_KEY = 'salira:staff:auth'
 
 export function loadStaffAuth() {
   try {

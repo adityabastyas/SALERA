@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"salera-backend/internal/db"
+	"salira-backend/internal/db"
 )
 
 // Model pesanan.

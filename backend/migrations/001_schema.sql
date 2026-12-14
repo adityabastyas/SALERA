@@ -1,4 +1,4 @@
--- Skema Salera Stage 2.
+-- Skema Salira Stage 2.
 -- Uang selalu integer Rupiah, TIDAK ada float. Harga 22000 berarti Rp22.000.
 -- stock: -1 = tidak dilacak / tidak terbatas, 0 = habis, >0 = sisa porsi.
 -- status pesanan: baru -> dimasak -> siap -> lunas, atau batal (hanya selagi baru).

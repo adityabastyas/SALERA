@@ -12,7 +12,7 @@ import './StaffNavbar.css'
 //   Pelanggan + "Masuk sebagai Admin".
 // - belum login di halaman pelanggan: TIDAK menampilkan apa-apa.
 //   HP pelanggan tidak punya sesi staf, jadi tidak ada link staf yang
-//   terlihat; hanya merek Salera seperti sebelumnya. Staf yang membuka
+//   terlihat; hanya merek Salira seperti sebelumnya. Staf yang membuka
 //   halaman pelanggan dari tabletnya (sesi staf ada di browser itu)
 //   melihat navbar ini dan bisa kembali ke halaman staf.
 //

@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import './ConfirmDialog.css'
 
-// Popup konfirmasi buatan Salera, pengganti popup konfirmasi bawaan browser.
+// Popup konfirmasi buatan Salira, pengganti popup konfirmasi bawaan browser.
 // Dipakai untuk semua konfirmasi penting: batalkan pesanan, bayar,
 // nonaktifkan meja/menu/user. Pesan boleh beberapa baris (\n).
 export default function ConfirmDialog({

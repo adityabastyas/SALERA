@@ -1,14 +1,14 @@
-# Salera Backend — Stage 2
+# Salira Backend — Stage 2
 
-Backend untuk sistem restoran Salera: pelanggan pesan dari HP lewat QR meja,
+Backend untuk sistem restoran Salira: pelanggan pesan dari HP lewat QR meja,
 pesanan masuk ke dapur dan kasir, kasir bayar tunai, history tersimpan.
 
 **Stack:** Go (stdlib `net/http` saja, tanpa Gin), SQL polos (tanpa ORM),
 SQLite (`modernc.org/sqlite`, tanpa CGO), bcrypt + JWT, SSE untuk realtime,
 QR meja (`go-qrcode`). **Tanpa Docker** di tahap ini, sengaja.
 
-> Ini data beneran yang tersimpan di file `salera.db`, bukan data contoh
-> seperti di prototype UI. Kalau file `salera.db` dihapus, database dibuat
+> Ini data beneran yang tersimpan di file `salira.db`, bukan data contoh
+> seperti di prototype UI. Kalau file `salira.db` dihapus, database dibuat
 > ulang dari nol beserta data awalnya saat server dijalankan lagi.
 
 ---
@@ -20,7 +20,7 @@ QR meja (`go-qrcode`). **Tanpa Docker** di tahap ini, sengaja.
    go version
    ```
 2. **Node.js** — hanya kalau mau menjalankan frontend React nanti (tahap 3).
-3. **VS Code** — buka folder `salera` ini. Pasang extension **Go** dari
+3. **VS Code** — buka folder `salira` ini. Pasang extension **Go** dari
    marketplace VS Code supaya ada autocomplete dan error yang jelas.
 
 Tidak perlu install database terpisah. SQLite sudah ikut di dalam program Go.
@@ -43,11 +43,11 @@ go run .
 Kalau berhasil, terminal menampilkan kurang lebih:
 
 ```
-Salera backend jalan addr=":8080" db="salera.db"
+Salira backend jalan addr=":8080" db="salira.db"
 ```
 
 Coba buka di browser: <http://localhost:8080/api/health>
-Harusnya muncul: `{"status":"ok","service":"salera-backend","version":"0.1.0"}`
+Harusnya muncul: `{"status":"ok","service":"salira-backend","version":"0.1.0"}`
 
 Berhentikan server dengan `Ctrl+C` di terminal.
 
@@ -60,7 +60,7 @@ tapi ada peringatan di terminal. Jangan pakai secret default untuk resto beneran
 | Variabel | Default | Artinya |
 |---|---|---|
 | `PORT` | `8080` | Port backend |
-| `DATABASE_PATH` | `salera.db` | Lokasi file database SQLite |
+| `DATABASE_PATH` | `salira.db` | Lokasi file database SQLite |
 | `JWT_SECRET` | (default, jangan dipakai beneran) | Rahasia tanda tangan token login |
 | `TABLE_QR_SECRET` | (kosong = pakai `JWT_SECRET`) | Rahasia kode QR meja; ganti secret = cetak ulang semua QR |
 | `CUSTOMER_BASE_URL` | `http://localhost:5173` | Alamat frontend pelanggan, dipakai untuk QR meja |
@@ -131,7 +131,7 @@ backend/
 │       │                    # & laci, dan /api/health.
 │       └── events.go        # GET /api/events (SSE realtime).
 ├── .env.example             # Contoh pengaturan, salin jadi .env.
-└── .gitignore               # .env dan salera.db tidak ikut ke git.
+└── .gitignore               # .env dan salira.db tidak ikut ke git.
 ```
 
 **Alur baca yang disarankan:** `main.go` → `handlers/helpers.go` →
@@ -143,7 +143,7 @@ backend/
 - **Uang integer yen.** Harga `22000` = ¥22.000. Tidak ada float,
   supaya tidak ada selisih sen. Frontend menampilkan `¥` dengan pemisah
   ribuan titik; angka contohnya masih angka demo sampai data asli
-  Salera dimasukkan.
+  Salira dimasukkan.
 - **Link QR meja bertanda.** URL QR membawa `?table=N&key=K`, dengan `K`
   kode HMAC-SHA256 untuk nomor meja itu (secret `TABLE_QR_SECRET`,
   default-nya `JWT_SECRET`). Mengubah nomor meja di URL membuat kodenya

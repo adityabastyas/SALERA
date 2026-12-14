@@ -24,7 +24,7 @@ cd "$(dirname "$0")/.."
 : "${KOTLINC_HOME:?KOTLINC_HOME harus menunjuk distribusi kotlinc 1.9.22}"
 
 export PATH="$JAVA_HOME/bin:$PATH"
-BUILD_DIR="${BUILD_DIR:-/tmp/salera-bridge-manual-build}"
+BUILD_DIR="${BUILD_DIR:-/tmp/salira-bridge-manual-build}"
 OUT_DIR="app/build/outputs/apk/debug"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
 BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
@@ -37,7 +37,7 @@ mkdir -p "$BUILD_DIR/classes" "$BUILD_DIR/dex" "$OUT_DIR"
 "$KOTLINC_HOME/bin/kotlinc" \
   -cp "$ANDROID_JAR" \
   -d "$BUILD_DIR/classes" \
-  app/src/main/java/id/salera/bridge/*.kt \
+  app/src/main/java/id/salira/bridge/*.kt \
   manual-build/BuildConfig.java
 
 # 2) Kompilasi + link resources dan manifest. aapt2 link butuh atribut
@@ -45,7 +45,7 @@ mkdir -p "$BUILD_DIR/classes" "$BUILD_DIR/dex" "$OUT_DIR"
 #    package (namespace berasal dari build.gradle.kts untuk AGP),
 #    jadi salinan sementara dengan package ditambahkan hanya untuk
 #    jalur manual ini; manifest sumber tidak diubah.
-sed 's|<manifest |<manifest package="id.salera.bridge" |' \
+sed 's|<manifest |<manifest package="id.salira.bridge" |' \
   app/src/main/AndroidManifest.xml > "$BUILD_DIR/AndroidManifest.xml"
 "$BUILD_TOOLS/aapt2" compile --dir app/src/main/res -o "$BUILD_DIR/compiled.zip"
 "$BUILD_TOOLS/aapt2" link \

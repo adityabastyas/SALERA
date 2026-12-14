@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "salera-bridge"
+rootProject.name = "salira-bridge"
 include(":app")

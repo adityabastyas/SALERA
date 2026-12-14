@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"salera-backend/internal/auth"
+	"salira-backend/internal/auth"
 )
 
 // Kelola user — admin saja, kecuali ganti password sendiri (staf).

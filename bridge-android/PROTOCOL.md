@@ -1,7 +1,7 @@
-# Salera Bridge — Protokol (Salera web ↔ APK Android)
+# Salira Bridge — Protokol (Salira web ↔ APK Android)
 
-Dokumen ini adalah kontrak antara frontend web Salera (VPS, HTTPS)
-dan APK **Salera Bridge** yang jalan di tablet Android yang sama
+Dokumen ini adalah kontrak antara frontend web Salira (VPS, HTTPS)
+dan APK **Salira Bridge** yang jalan di tablet Android yang sama
 dengan printer thermal. Bridge TIDAK menyimpan pesanan, riwayat,
 atau akun apa pun. Bridge hanya menerima perintah cetak, mengubahnya
 menjadi perintah ESC/POS, mengirimkannya lewat USB ke printer, dan
@@ -47,7 +47,7 @@ HP pelanggan ──internet──► VPS (backend Go + frontend React)
 ## Endpoint
 
 Base URL default: `http://127.0.0.1:8765`. Frontend boleh menimpa
-dengan `localStorage` key `salera_bridge_url` (dipakai untuk
+dengan `localStorage` key `salira_bridge_url` (dipakai untuk
 pengujian; di tablet produksi biarkan default).
 
 ### GET /status

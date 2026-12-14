@@ -78,7 +78,7 @@ export default function CustomerPage() {
 
   // Keranjang dan pesanan yang sudah di-checkout, disimpan per meja
   // di sessionStorage supaya tidak hilang kalau halaman di-refresh.
-  const storageKey = (kind) => `salera:customer:table:${tableNumber || 'none'}:${kind}`
+  const storageKey = (kind) => `salira:customer:table:${tableNumber || 'none'}:${kind}`
   const [cart, setCart] = useState(() => {
     try {
       return JSON.parse(sessionStorage.getItem(storageKey('cart'))) || []
@@ -685,12 +685,12 @@ export default function CustomerPage() {
         <StaffNavbar current="customer" />
         <header className="topbar">
           <div className="topbar-inner">
-            <span className="brand">Salera</span>
+            <span className="brand">Salira</span>
           </div>
         </header>
         <main className="customer-main">
           <section className="table-picker finished-page">
-            <h2>Terima kasih sudah makan di Salera</h2>
+            <h2>Terima kasih sudah makan di Salira</h2>
             <p>
               Pesanan di Meja {table.number} sudah selesai. Silakan bayar di
               kasir dengan menyebutkan nomor mejamu. Riwayat pesanan di HP
@@ -710,7 +710,7 @@ export default function CustomerPage() {
       <StaffNavbar current="customer" />
       <header className="topbar">
         <div className="topbar-inner">
-          <span className="brand">Salera</span>
+          <span className="brand">Salira</span>
           {table && !showJoinGate && (
             <div className="cart-top-actions">
               <button
@@ -806,7 +806,7 @@ export default function CustomerPage() {
             <section className="menu-column">
               <div className="phone-head">
                 <span className="pill">Meja {table.number} · Tanpa Login</span>
-                <h1>Selamat datang di Salera</h1>
+                <h1>Selamat datang di Salira</h1>
                 <p>Pilih menu, lalu checkout. Pesananmu langsung masuk ke dapur dan kasir.</p>
                 <label className="search-box">
                   <span className="sr-only">Cari menu</span>

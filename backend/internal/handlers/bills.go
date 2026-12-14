@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"salera-backend/internal/db"
+	"salira-backend/internal/db"
 )
 
 // Bill adalah tagihan satu meja: gabungan semua order yang belum dibayar
