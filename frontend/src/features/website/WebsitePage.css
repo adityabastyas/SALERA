@@ -1,0 +1,454 @@
+/* Halaman utama website Salira.
+   Palet sinkron dengan sistem pemesanan (styles.css): krem hangat
+   --bg/--surface2, cokelat gelap --ink, oranye --orange-dark,
+   ditambah aksen emas untuk kesan elegan. */
+
+.website-page {
+  --gold: #c9a24b;
+  --gold-dark: #a98534;
+  --brown-deep: #241207;
+  --brown: #3a2113;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--ink);
+  overflow-x: clip;
+}
+
+.website-page h1,
+.website-page h2,
+.website-wordmark-name,
+.website-footer-name {
+  font-family: Georgia, 'Times New Roman', 'Hiragino Mincho ProN', serif;
+  font-weight: 600;
+}
+
+/* ---------- Header ---------- */
+
+.website-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 20px;
+  background: rgba(255, 248, 241, 0.94);
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(8px);
+}
+
+.website-wordmark {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+  text-decoration: none;
+  margin-right: auto;
+}
+
+.website-wordmark-name {
+  font-size: 30px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.website-wordmark-tag {
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--gold-dark);
+  font-weight: 700;
+}
+
+.website-nav {
+  display: none;
+  gap: 22px;
+}
+
+.website-nav a {
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.website-nav a:hover {
+  color: var(--orange-dark);
+}
+
+.website-lang {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.website-lang button {
+  border: 0;
+  background: transparent;
+  padding: 8px 14px;
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.website-lang button.is-active {
+  background: var(--brown);
+  color: #fff8f1;
+}
+
+/* ---------- Hero ---------- */
+
+.website-hero {
+  background:
+    radial-gradient(circle at 85% 15%, rgba(201, 162, 75, 0.28), transparent 42%),
+    radial-gradient(circle at 8% 90%, rgba(232, 90, 23, 0.22), transparent 45%),
+    linear-gradient(150deg, var(--brown) 0%, var(--brown-deep) 78%);
+  color: #fff8f1;
+}
+
+.website-hero-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 56px 20px 64px;
+  display: grid;
+  gap: 36px;
+  align-items: center;
+}
+
+.website-hero h1 {
+  font-size: clamp(34px, 7vw, 58px);
+  line-height: 1.14;
+  margin: 14px 0 18px;
+}
+
+.website-hero-body {
+  font-size: 17px;
+  line-height: 1.75;
+  color: #f3e2cf;
+  margin: 0 0 30px;
+  max-width: 34em;
+}
+
+.website-kicker {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--orange-dark);
+}
+
+.website-kicker--light {
+  color: var(--gold);
+}
+
+.website-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.website-btn {
+  display: inline-block;
+  padding: 15px 30px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 16px;
+  text-decoration: none;
+  text-align: center;
+}
+
+.website-btn--gold {
+  background: linear-gradient(160deg, #dbb75e, var(--gold-dark));
+  color: #2c1a10;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+
+.website-btn--ghost {
+  border: 1px solid rgba(255, 248, 241, 0.55);
+  color: #fff8f1;
+}
+
+.website-btn--primary {
+  background: var(--orange);
+  color: #fff;
+  box-shadow: var(--shadow);
+}
+
+.website-sample-note {
+  margin: 22px 0 0;
+  font-size: 13px;
+  color: #d8bfa4;
+}
+
+.website-hero-visual {
+  display: flex;
+  justify-content: center;
+}
+
+.website-plate {
+  width: min(78vw, 400px);
+  height: auto;
+  filter: drop-shadow(0 24px 40px rgba(0, 0, 0, 0.45));
+}
+
+/* ---------- Sections ---------- */
+
+.website-section {
+  padding: 68px 20px;
+}
+
+.website-section--tinted {
+  background: var(--surface2);
+}
+
+.website-section--dark {
+  background: linear-gradient(160deg, var(--brown), var(--brown-deep));
+  color: #fff8f1;
+}
+
+.website-section-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+.website-section h2 {
+  font-size: clamp(28px, 5vw, 42px);
+  line-height: 1.22;
+  margin: 14px 0 26px;
+  max-width: 18em;
+}
+
+.website-story {
+  display: grid;
+  gap: 8px;
+}
+
+.website-story-body p {
+  font-size: 17px;
+  line-height: 1.85;
+  color: var(--muted);
+  margin: 0 0 16px;
+  max-width: 40em;
+}
+
+/* ---------- Menu andalan ---------- */
+
+.website-menu-grid {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: 1fr;
+}
+
+.website-dish {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+
+.website-dish-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.website-dish-body {
+  padding: 18px 20px 22px;
+}
+
+.website-dish-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.website-dish-head h3 {
+  margin: 0;
+  font-size: 19px;
+}
+
+.website-dish-price {
+  font-weight: 800;
+  color: var(--orange-dark);
+  white-space: nowrap;
+}
+
+.website-dish-body p {
+  margin: 10px 0 0;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.website-menu-note {
+  margin: 24px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* ---------- Cara pesan ---------- */
+
+.website-steps {
+  list-style: none;
+  margin: 0 0 34px;
+  padding: 0;
+  display: grid;
+  gap: 18px;
+}
+
+.website-step {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 24px;
+}
+
+.website-step-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: linear-gradient(160deg, #dbb75e, var(--gold-dark));
+  color: #2c1a10;
+  font-weight: 800;
+  font-size: 18px;
+  margin-bottom: 14px;
+}
+
+.website-step h3 {
+  margin: 0 0 8px;
+  font-size: 19px;
+}
+
+.website-step p {
+  margin: 0;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+/* ---------- Kunjungi kami ---------- */
+
+.website-visit-grid {
+  display: grid;
+  gap: 28px;
+}
+
+.website-visit-grid h3 {
+  margin: 0 0 14px;
+  font-size: 13px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.website-visit-grid p {
+  margin: 0 0 10px;
+  line-height: 1.7;
+  color: #f3e2cf;
+}
+
+.website-visit-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  justify-content: space-between;
+  max-width: 26em;
+  border-bottom: 1px solid rgba(255, 248, 241, 0.16);
+  padding-bottom: 10px;
+}
+
+.website-visit-row strong {
+  color: #fff8f1;
+  white-space: nowrap;
+}
+
+/* ---------- Footer ---------- */
+
+.website-footer {
+  background: var(--brown-deep);
+  color: #d8bfa4;
+  padding: 34px 20px;
+}
+
+.website-footer-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.website-footer-name {
+  display: block;
+  font-size: 24px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #fff8f1;
+}
+
+.website-footer-tag {
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--gold);
+  font-weight: 700;
+}
+
+.website-footer-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  align-items: center;
+  font-size: 14px;
+}
+
+.website-footer-meta a {
+  color: #d8bfa4;
+  text-decoration: none;
+  border-bottom: 1px dotted rgba(216, 191, 164, 0.6);
+}
+
+/* ---------- Layar lebih lebar ---------- */
+
+@media (min-width: 720px) {
+  .website-nav {
+    display: flex;
+  }
+
+  .website-hero-inner {
+    grid-template-columns: 1.15fr 0.85fr;
+    padding: 84px 24px 96px;
+  }
+
+  .website-story {
+    grid-template-columns: 1fr 1fr;
+    gap: 48px;
+  }
+
+  .website-menu-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .website-steps {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .website-visit-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (min-width: 1024px) {
+  .website-menu-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}

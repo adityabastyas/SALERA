@@ -1,0 +1,77 @@
+// ============================================================
+// DATA WEBSITE SALIRA — SEMUA MASIH CONTOH (SAMPLE)
+// ------------------------------------------------------------
+// Foto/ilustrasi, menu, harga, jam buka, alamat, dan nomor telepon
+// di bawah ini BUKAN data asli Salira. Ini contoh tampilan yang
+// disetujui Aditya pada 2026-12-15, menunggu data asli dari pemilik
+// restoran (menu + harga yen, jam buka, alamat, telepon, logo).
+//
+// Cara mengganti nanti: ubah isi file ini saja. Komponen
+// WebsitePage.jsx membaca semuanya dari sini, jadi tidak perlu
+// menyentuh kode tampilan.
+// ============================================================
+
+export const websiteSample = {
+  // CONTOH: menu andalan + harga yen contoh.
+  signatureMenu: [
+    {
+      id: 'nasi-campur',
+      priceYen: 1280,
+      visual: 'plate',
+      name: { id: 'Nasi Campur Salira', ja: 'サリラ・ナシチャンプル' },
+      desc: {
+        id: 'Nasi hangat, rendang sapi, ayam bumbu, telur, sambal, dan lalapan dalam satu piring.',
+        ja: '温かいご飯にビーフレンダン、鶏のスパイス煮、卵、サンバル、野菜を盛り合わせた一皿。',
+      },
+    },
+    {
+      id: 'rendang',
+      priceYen: 1480,
+      visual: 'rendang',
+      name: { id: 'Rendang Sapi', ja: 'ビーフレンダン' },
+      desc: {
+        id: 'Daging sapi dimasak perlahan dengan santan dan rempah sampai bumbunya meresap.',
+        ja: '牛肉をココナッツミルクと香辛料でじっくり煮込んだ、インドネシアの代表料理。',
+      },
+    },
+    {
+      id: 'sate',
+      priceYen: 980,
+      visual: 'sate',
+      name: { id: 'Sate Ayam', ja: 'サテ・アヤム' },
+      desc: {
+        id: 'Sate ayam bakar dengan saus kacang gurih dan bawang goreng.',
+        ja: '炭火で焼いた鶏串に、濃厚なピーナッツソースと揚げ玉ねぎを添えて。',
+      },
+    },
+    {
+      id: 'es-cendol',
+      priceYen: 580,
+      visual: 'drink',
+      name: { id: 'Es Cendol', ja: 'エス・チェンドル' },
+      desc: {
+        id: 'Minuman santan dan gula aren dengan cendol pandan, segar untuk penutup.',
+        ja: 'ココナッツミルクとパームシュガー、パンダンのチェンドル入りデザートドリンク。',
+      },
+    },
+  ],
+
+  // CONTOH: jam buka, alamat, telepon. Ganti dengan data asli pemilik.
+  visit: {
+    hours: [
+      {
+        days: { id: 'Senin – Jumat', ja: '月曜 – 金曜' },
+        time: '11:00 – 15:00 / 17:00 – 22:00',
+      },
+      {
+        days: { id: 'Sabtu – Minggu', ja: '土曜 – 日曜' },
+        time: '11:00 – 22:00',
+      },
+    ],
+    address: {
+      id: 'Alamat contoh — menunggu alamat asli Salira, Jepang',
+      ja: '住所サンプル — 実際の住所は未定、日本',
+    },
+    phone: '000-0000-0000', // CONTOH, bukan nomor asli
+  },
+}
