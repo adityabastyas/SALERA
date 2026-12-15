@@ -12,12 +12,22 @@
 // ============================================================
 
 export const websiteSample = {
+  // CONTOH: foto hero hasil generate AI (bukan foto asli Salira),
+  // file lokal di frontend/public/images/website/. Ganti dengan foto
+  // asli restoran sebelum website dipakai publik. Lihat PHOTOS.md
+  // di folder foto itu.
+  heroImage: '/images/website/hero.jpg',
+  heroAlt: {
+    id: 'Foto contoh nasi campur dengan rendang, ayam bumbu, telur, dan sambal',
+    ja: 'レンダン、鶏のスパイス煮、卵、サンバルを盛ったナシチャンプルのサンプル写真',
+  },
   // CONTOH: menu andalan + harga yen contoh.
   signatureMenu: [
     {
       id: 'nasi-campur',
       priceYen: 1280,
-      visual: 'plate',
+      image: '/images/website/menu-1.jpg', // CONTOH, foto generate AI
+      imageAlt: { id: 'Foto contoh nasi campur Salira', ja: 'サリラ・ナシチャンプルのサンプル写真' },
       name: { id: 'Nasi Campur Salira', ja: 'サリラ・ナシチャンプル' },
       desc: {
         id: 'Nasi hangat, rendang sapi, ayam bumbu, telur, sambal, dan lalapan dalam satu piring.',
@@ -27,7 +37,8 @@ export const websiteSample = {
     {
       id: 'rendang',
       priceYen: 1480,
-      visual: 'rendang',
+      image: '/images/website/menu-2.jpg', // CONTOH, foto generate AI
+      imageAlt: { id: 'Foto contoh rendang sapi', ja: 'ビーフレンダンのサンプル写真' },
       name: { id: 'Rendang Sapi', ja: 'ビーフレンダン' },
       desc: {
         id: 'Daging sapi dimasak perlahan dengan santan dan rempah sampai bumbunya meresap.',
@@ -37,7 +48,8 @@ export const websiteSample = {
     {
       id: 'sate',
       priceYen: 980,
-      visual: 'sate',
+      image: '/images/website/menu-3.jpg', // CONTOH, foto generate AI
+      imageAlt: { id: 'Foto contoh sate ayam saus kacang', ja: 'ピーナッツソースのサテ・アヤムのサンプル写真' },
       name: { id: 'Sate Ayam', ja: 'サテ・アヤム' },
       desc: {
         id: 'Sate ayam bakar dengan saus kacang gurih dan bawang goreng.',
@@ -47,7 +59,8 @@ export const websiteSample = {
     {
       id: 'es-cendol',
       priceYen: 580,
-      visual: 'drink',
+      image: '/images/website/menu-4.jpg', // CONTOH, foto generate AI
+      imageAlt: { id: 'Foto contoh es cendol', ja: 'エス・チェンドルのサンプル写真' },
       name: { id: 'Es Cendol', ja: 'エス・チェンドル' },
       desc: {
         id: 'Minuman santan dan gula aren dengan cendol pandan, segar untuk penutup.',

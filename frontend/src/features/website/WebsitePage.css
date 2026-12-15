@@ -189,10 +189,20 @@
   justify-content: center;
 }
 
-.website-plate {
-  width: min(78vw, 400px);
+.website-hero-visual {
+  margin: 0;
+}
+
+.website-hero-photo {
+  display: block;
+  width: 100%;
+  max-width: 560px;
   height: auto;
-  filter: drop-shadow(0 24px 40px rgba(0, 0, 0, 0.45));
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  border-radius: 24px;
+  border: 1px solid rgba(201, 162, 75, 0.55);
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.5);
 }
 
 /* ---------- Sections ---------- */
@@ -251,10 +261,12 @@
   box-shadow: var(--shadow);
 }
 
-.website-dish-svg {
+.website-dish-photo {
   display: block;
   width: 100%;
   height: auto;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
 }
 
 .website-dish-body {
