@@ -163,3 +163,61 @@ func Seed(conn *sql.DB) error {
 	}
 	return tx.Commit()
 }
+
+// SeedShop mengisi contoh produk supermarket kecil hanya kalau tabel
+// produk toko masih kosong. Aman untuk database live: tidak menyentuh
+// data restoran. Nama diberi label (contoh) supaya tidak dikira data
+// asli pemilik; admin menggantinya dari tab Produk Toko.
+func SeedShop(conn *sql.DB) error {
+	var count int
+	if err := conn.QueryRow("SELECT COUNT(*) FROM shop_products").Scan(&count); err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	tx, err := conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	categories := []string{"Bahan Segar", "Bumbu & Saus", "Sembako"}
+	catIDs := map[string]int64{}
+	for i, name := range categories {
+		res, err := tx.Exec("INSERT INTO shop_categories(name, sort_order) VALUES(?, ?) ON CONFLICT(name) DO NOTHING", name, i+1)
+		if err != nil {
+			return err
+		}
+		id, _ := res.LastInsertId()
+		if id == 0 {
+			if err := tx.QueryRow("SELECT id FROM shop_categories WHERE name = ?", name).Scan(&id); err != nil {
+				return err
+			}
+		}
+		catIDs[name] = id
+	}
+	products := []struct {
+		category, name string
+		price, stock   int
+	}{
+		{"Bahan Segar", "Daging Sapi (contoh)", 1200, -1},
+		{"Bahan Segar", "Ayam Utuh (contoh)", 900, -1},
+		{"Bahan Segar", "Cabai Merah (contoh)", 300, -1},
+		{"Bahan Segar", "Telur 10 Butir (contoh)", 350, -1},
+		{"Bumbu & Saus", "Kecap Manis (contoh)", 450, -1},
+		{"Bumbu & Saus", "Saus Sambal (contoh)", 380, -1},
+		{"Bumbu & Saus", "Bumbu Rendang (contoh)", 250, -1},
+		{"Sembako", "Beras 5 kg (contoh)", 2800, -1},
+		{"Sembako", "Mie Instan (contoh)", 150, -1},
+		{"Sembako", "Kopi Bubuk (contoh)", 600, -1},
+	}
+	for _, p := range products {
+		if _, err := tx.Exec(
+			"INSERT INTO shop_products(category_id, name, price, stock, created_at) VALUES(?, ?, ?, ?, ?)",
+			catIDs[p.category], p.name, p.price, p.stock, now); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

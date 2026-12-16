@@ -290,6 +290,7 @@ type HistoryRow struct {
 	Cashier      string `json:"cashier"`
 	TaxNote      string `json:"tax_note"`
 	CreatedAt    string `json:"created_at"`
+	Source       string `json:"source"` // restoran | toko
 }
 
 // GET /api/history?table=&from=&to= — kasir/admin.
@@ -297,35 +298,56 @@ type HistoryRow struct {
 // walau struk kertasnya hilang, dan dipakai untuk bayar manual juga.
 func (s *Server) History(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	query := `SELECT p.id, o.bill_code, t.number, p.subtotal, p.tax_amount, p.tax_percent_used,
-		p.total, p.amount_paid, p.change_amount, p.method, u.username, p.tax_note, p.created_at
-		FROM payments p
-		JOIN orders o ON o.id = p.order_id
-		JOIN tables t ON t.id = o.table_id
-		LEFT JOIN users u ON u.id = p.cashier_id WHERE 1=1`
+	// Penjualan toko digabung dengan label source=toko supaya pemilik
+	// bisa membedakannya di history/rekap. payment_id toko negatif
+	// (-id penjualan) supaya tidak bentrok dengan payments restoran;
+	// hapus history hanya berlaku untuk baris restoran.
+	restWhere := " WHERE 1=1"
+	shopWhere := " WHERE 1=1"
 	args := []any{}
+	shopArgs := []any{}
 	if q.Get("table") != "" {
-		query += " AND t.number = ?"
+		restWhere += " AND t.number = ?"
 		args = append(args, q.Get("table"))
+		shopWhere += " AND 1=0" // filter meja hanya restoran
 	}
 	if q.Get("from") != "" {
 		if _, err := time.Parse("2006-01-02", q.Get("from")); err == nil {
-			query += " AND substr(p.created_at, 1, 10) >= ?"
+			restWhere += " AND substr(p.created_at, 1, 10) >= ?"
 			args = append(args, q.Get("from"))
+			shopWhere += " AND substr(s.created_at, 1, 10) >= ?"
+			shopArgs = append(shopArgs, q.Get("from"))
 		}
 	}
 	if q.Get("to") != "" {
 		if _, err := time.Parse("2006-01-02", q.Get("to")); err == nil {
-			query += " AND substr(p.created_at, 1, 10) <= ?"
+			restWhere += " AND substr(p.created_at, 1, 10) <= ?"
 			args = append(args, q.Get("to"))
+			shopWhere += " AND substr(s.created_at, 1, 10) <= ?"
+			shopArgs = append(shopArgs, q.Get("to"))
 		}
 	}
+	query := `SELECT * FROM (
+		SELECT p.id AS pid, o.bill_code AS code, t.number AS tbl, p.subtotal, p.tax_amount,
+			p.tax_percent_used, p.total, p.amount_paid, p.change_amount, p.method,
+			u.username, p.tax_note, p.created_at, 'restoran' AS source
+		FROM payments p
+		JOIN orders o ON o.id = p.order_id
+		JOIN tables t ON t.id = o.table_id
+		LEFT JOIN users u ON u.id = p.cashier_id` + restWhere + `
+		UNION ALL
+		SELECT -s.id, s.code, 0, s.subtotal, s.tax_amount, s.tax_percent, s.total,
+			s.amount_paid, s.change_amount, 'tunai', u.username, '', s.created_at, 'toko'
+		FROM shop_sales s
+		LEFT JOIN users u ON u.id = s.cashier_id` + shopWhere + `
+	)`
+	args = append(args, shopArgs...)
 	// Batas sederhana supaya history tidak mengirim ribuan baris sekaligus.
 	limit := queryInt(r, "limit", 100)
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
-	query += " ORDER BY p.created_at DESC LIMIT ?"
+	query += " ORDER BY created_at DESC LIMIT ?"
 	args = append(args, limit)
 
 	rows, err := s.DB.Query(query, args...)
@@ -339,7 +361,7 @@ func (s *Server) History(w http.ResponseWriter, r *http.Request) {
 		var h HistoryRow
 		var cashier sql.NullString
 		if err := rows.Scan(&h.PaymentID, &h.BillCode, &h.TableNumber, &h.Subtotal, &h.TaxAmount,
-			&h.TaxPercent, &h.Total, &h.AmountPaid, &h.ChangeAmount, &h.Method, &cashier, &h.TaxNote, &h.CreatedAt); err != nil {
+			&h.TaxPercent, &h.Total, &h.AmountPaid, &h.ChangeAmount, &h.Method, &cashier, &h.TaxNote, &h.CreatedAt, &h.Source); err != nil {
 			continue
 		}
 		h.Cashier = cashier.String

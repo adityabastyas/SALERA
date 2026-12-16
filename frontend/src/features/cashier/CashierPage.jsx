@@ -6,6 +6,9 @@ import {
   ApiError,
   clearStaffAuth,
   createManualOrder,
+  createShopSale,
+  getShopCategories,
+  getShopProducts,
   formatYen,
   getBills,
   getBillByCode,
@@ -23,7 +26,7 @@ import {
   updatePrinterSettings,
 } from '../../api/client.js'
 import { playOrderSound, unlockSound } from '../../api/sound.js'
-import { printKitchenTicket, printReceipt } from '../../api/print.js'
+import { printKitchenTicket, printReceipt, printShopReceipt } from '../../api/print.js'
 import { getBridgeStatus } from '../../api/bridge.js'
 import './CashierPage.css'
 
@@ -92,7 +95,17 @@ export default function CashierPage() {
   const [loginError, setLoginError] = useState('')
 
   const [tab, setTab] = useState('bills')
+  // Supermarket kecil: produk tanpa barcode, kasir mengetuk tombol.
+  const [shopProducts, setShopProducts] = useState([])
+  const [shopCategories, setShopCategories] = useState([])
+  const [shopCategory, setShopCategory] = useState('all')
+  const [shopCart, setShopCart] = useState({}) // product_id -> qty
+  const [shopPaidText, setShopPaidText] = useState('')
+  const [shopBusy, setShopBusy] = useState(false)
+  const [shopMessage, setShopMessage] = useState('')
+  const [shopError, setShopError] = useState('')
   const [bills, setBills] = useState([])
+  const [billsReady, setBillsReady] = useState(false)
   const [settings, setSettings] = useState(null)
   const [tables, setTables] = useState([])
   const [menu, setMenu] = useState([])
@@ -198,6 +211,7 @@ export default function CashierPage() {
       const [billsData, settingsData, tablesData, menuData, categoriesData] =
         await Promise.all([getBills(), getSettings(), getTables(), getMenu(), getCategories()])
       setBills(billsData)
+      setBillsReady(true)
       setSettings(settingsData)
       setTables(tablesData)
       setMenu(menuData)
@@ -341,6 +355,11 @@ export default function CashierPage() {
 
   useEffect(() => {
     if (auth && tab === 'history') loadHistoryData()
+    if (auth && tab === 'toko') {
+      Promise.all([getShopProducts(), getShopCategories()])
+        .then(([products, cats]) => { setShopProducts(products); setShopCategories(cats) })
+        .catch((err) => { if (!handleAuthError(err)) setShopError(err.message) })
+    }
   }, [auth, tab, loadHistoryData])
 
   // Tagihan yang dipilih ikut segar kalau daftar tagihan berubah (SSE/poll):
@@ -350,7 +369,7 @@ export default function CashierPage() {
   // kecuali pesanan manual yang dibuat kasir sendiri di layar ini.
   // Muat pertama setelah login hanya mencatat id yang sudah ada.
   useEffect(() => {
-    if (!auth) return undefined
+    if (!auth || !billsReady) return undefined
     const allOrders = bills.flatMap((b) => b.orders || [])
     if (!billsLoadedOnceRef.current) {
       allOrders.forEach((o) => seenOrderIdsRef.current.add(o.id))
@@ -380,7 +399,7 @@ export default function CashierPage() {
       ticketFresh.forEach((o) => void printKitchenTicket(o, { expectedRole: 'kasir' }))
     }
     return undefined
-  }, [bills, auth, settings])
+  }, [bills, billsReady, auth, settings])
 
   useEffect(() => {
     if (!selectedBill) return
@@ -388,6 +407,54 @@ export default function CashierPage() {
     if (!fresh) setSelectedBill(null)
     else if (fresh !== selectedBill) setSelectedBill(fresh)
   }, [bills, selectedBill])
+
+  const shopLines = useMemo(
+    () => shopProducts.filter((p) => shopCart[p.id] > 0)
+      .map((p) => ({ ...p, qty: shopCart[p.id], subtotal: p.price * shopCart[p.id] })),
+    [shopProducts, shopCart],
+  )
+  const shopSubtotal = shopLines.reduce((sum, l) => sum + l.subtotal, 0)
+  const shopTax = calcTax(shopSubtotal, settings?.tax_percent ?? 10, settings?.tax_enabled ?? true)
+  const shopTotal = shopSubtotal + shopTax
+  const shopPaid = parseAmount(shopPaidText)
+
+  function shopAdd(product) {
+    if (product.stock === 0) return
+    setShopCart((prev) => {
+      const next = (prev[product.id] || 0) + 1
+      if (product.stock > 0 && next > product.stock) return prev
+      return { ...prev, [product.id]: next }
+    })
+  }
+  function shopSetQty(product, qty) {
+    setShopCart((prev) => {
+      const next = { ...prev }
+      if (qty <= 0) delete next[product.id]
+      else next[product.id] = product.stock > 0 ? Math.min(qty, product.stock) : qty
+      return next
+    })
+  }
+  async function handleShopPay() {
+    if (shopLines.length === 0 || shopBusy) return
+    if (shopPaid < shopTotal) {
+      setShopError(`Uang kurang ${formatYen(shopTotal - shopPaid)}.`)
+      return
+    }
+    setShopBusy(true); setShopError(''); setShopMessage('')
+    try {
+      const sale = await createShopSale(
+        shopLines.map((l) => ({ product_id: l.id, qty: l.qty })), shopPaid)
+      if (settings?.printer_enabled && settings?.cashier_printer_enabled) {
+        void printShopReceipt(sale, new Date().toLocaleString('id-ID'),
+          { kickDrawer: Boolean(settings?.drawer_enabled) })
+      }
+      setShopMessage(`Penjualan toko ${sale.code} lunas. Total ${formatYen(sale.total)}, kembalian ${formatYen(sale.change)}.`)
+      setShopCart({}); setShopPaidText('')
+      setShopProducts(await getShopProducts())
+    } catch (err) {
+      if (!handleAuthError(err)) setShopError(err.message)
+    } finally { setShopBusy(false) }
+  }
 
   const visibleBills = useMemo(
     () =>
@@ -848,6 +915,15 @@ export default function CashierPage() {
             onClick={() => setTab('manual')}
           >
             Pesanan Manual
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'toko'}
+            className={tab === 'toko' ? 'cashier-tab cashier-tab--active' : 'cashier-tab'}
+            onClick={() => setTab('toko')}
+          >
+            Toko
           </button>
           <button
             type="button"
@@ -1392,6 +1468,65 @@ export default function CashierPage() {
           </div>
         )}
 
+        {tab === 'toko' && (
+          <section className="cashier-card" aria-label="Supermarket kecil">
+            <h2>Toko — Supermarket Kecil</h2>
+            <p className="cashier-muted cashier-small">
+              Ketuk produk yang sudah diambil pelanggan. Harga contoh sampai
+              admin menggantinya di Admin, Produk Toko.
+            </p>
+            <div className="cashier-row-actions">
+              <button type="button" className={shopCategory === 'all' ? 'cashier-tab cashier-tab--active' : 'cashier-tab'} onClick={() => setShopCategory('all')}>Semua</button>
+              {shopCategories.map((c) => (
+                <button key={c.id} type="button" className={shopCategory === c.id ? 'cashier-tab cashier-tab--active' : 'cashier-tab'} onClick={() => setShopCategory(c.id)}>{c.name}</button>
+              ))}
+            </div>
+            <div className="shop-grid">
+              {shopProducts
+                .filter((p) => shopCategory === 'all' || p.category_id === shopCategory)
+                .map((p) => (
+                  <button key={p.id} type="button" className="shop-product" disabled={p.stock === 0} onClick={() => shopAdd(p)}>
+                    {p.image_url && <img src={p.image_url} alt="" className="shop-product-img" />}
+                    <strong>{p.name}</strong>
+                    <span>{formatYen(p.price)}</span>
+                    <span className="cashier-muted cashier-small">{stockLabel(p)}{shopCart[p.id] ? ` · di keranjang ${shopCart[p.id]}` : ''}</span>
+                  </button>
+                ))}
+            </div>
+            {shopProducts.length === 0 && <p className="cashier-muted">Belum ada produk toko aktif.</p>}
+            <h3>Keranjang</h3>
+            {shopLines.length === 0 && <p className="cashier-muted">Keranjang kosong.</p>}
+            <ul className="cashier-history-list">
+              {shopLines.map((l) => (
+                <li key={l.id} className="cashier-history-row">
+                  <div className="cashier-history-head">
+                    <strong>{l.name}</strong>
+                    <span>{formatYen(l.price)} x {l.qty}</span>
+                    <span>{formatYen(l.subtotal)}</span>
+                  </div>
+                  <div className="cashier-row-actions">
+                    <button type="button" onClick={() => shopSetQty(l, l.qty - 1)}>-</button>
+                    <button type="button" onClick={() => shopAdd(l)}>+</button>
+                    <button type="button" onClick={() => shopSetQty(l, 0)}>Hapus</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <p>Subtotal {formatYen(shopSubtotal)} · {settings?.tax_label || 'Tax'} {formatYen(shopTax)} · <strong>Total {formatYen(shopTotal)}</strong></p>
+            <label className="cashier-field">
+              <span>Uang tunai diterima (yen)</span>
+              <input type="text" inputMode="numeric" placeholder="Contoh: 2000" value={shopPaidText} onChange={(e) => setShopPaidText(e.target.value)} />
+            </label>
+            {shopPaid > 0 && shopPaid >= shopTotal && <p>Kembalian {formatYen(shopPaid - shopTotal)}</p>}
+            {shopPaid > 0 && shopPaid < shopTotal && <p className="cashier-alert cashier-alert--error">Kurang {formatYen(shopTotal - shopPaid)}</p>}
+            <button type="button" disabled={shopBusy || shopLines.length === 0} onClick={handleShopPay}>
+              {shopBusy ? 'Memproses…' : 'Bayar Tunai & Cetak Struk'}
+            </button>
+            {shopMessage && <p role="status">{shopMessage}</p>}
+            {shopError && <p className="cashier-alert cashier-alert--error" role="alert">{shopError}</p>}
+          </section>
+        )}
+
         {tab === 'history' && (
           <section className="cashier-card">
             <h2>History pembayaran</h2>
@@ -1494,7 +1629,7 @@ export default function CashierPage() {
                 <li key={row.payment_id} className="cashier-history-row">
                   <div className="cashier-history-head">
                     <strong>{row.bill_code}</strong>
-                    <span>Meja {row.table_number}</span>
+                    <span>{row.source === 'toko' ? 'Toko' : `Meja ${row.table_number}`}</span>
                     <span>{formatYen(row.total)}</span>
                   </div>
                   <span className="cashier-muted cashier-small">

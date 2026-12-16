@@ -4,6 +4,12 @@ import {
   changeOwnPassword,
   clearStaffAuth,
   createMenu,
+  createShopCategory,
+  createShopProduct,
+  deleteShopProduct,
+  getShopCategories,
+  getShopProducts,
+  updateShopProduct,
   createTable,
   createUser,
   deleteHistoryItem,
@@ -84,6 +90,12 @@ export default function AdminPage() {
   const [loginError, setLoginError] = useState('')
 
   const [tab, setTab] = useState('meja')
+  // Supermarket kecil: katalog terpisah dari menu restoran.
+  const [shopProducts, setShopProducts] = useState([])
+  const [shopCategories, setShopCategories] = useState([])
+  const [shopForm, setShopForm] = useState({ id: null, category_id: '', name: '', price: '', stock: '-1', image_url: '', is_active: true })
+  const [newShopCategory, setNewShopCategory] = useState('')
+  const [shopBusy, setShopBusy] = useState(false)
   const [tables, setTables] = useState([])
   const [categories, setCategories] = useState([])
   const [menu, setMenu] = useState([])
@@ -288,6 +300,42 @@ export default function AdminPage() {
     return {}
   }
 
+  async function loadShop() {
+    try {
+      const [products, cats] = await Promise.all([getShopProducts(true), getShopCategories()])
+      setShopProducts(products); setShopCategories(cats)
+      setShopForm((prev) => prev.category_id || cats.length === 0 ? prev : { ...prev, category_id: String(cats[0].id) })
+    } catch (err) { showError(err) }
+  }
+  async function handleSaveShopProduct(event) {
+    event.preventDefault(); setShopBusy(true); setActionError(''); setNotice('')
+    try {
+      const payload = {
+        category_id: Number(shopForm.category_id),
+        name: shopForm.name.trim(),
+        price: Number(shopForm.price),
+        stock: Number(shopForm.stock),
+        image_url: shopForm.image_url.trim(),
+        is_active: shopForm.is_active,
+      }
+      if (!payload.category_id || !payload.name || !(payload.price >= 0)) {
+        setActionError('Kategori, nama, dan harga produk toko wajib benar.'); return
+      }
+      if (shopForm.id) await updateShopProduct(shopForm.id, payload)
+      else await createShopProduct(payload)
+      setNotice('Produk toko disimpan.')
+      setShopForm({ id: null, category_id: shopForm.category_id, name: '', price: '', stock: '-1', image_url: '', is_active: true })
+      await loadShop()
+    } catch (err) { showError(err) } finally { setShopBusy(false) }
+  }
+  async function handleShopPhoto(file) {
+    if (!file) return
+    try {
+      const url = await uploadMenuPhoto(file)
+      setShopForm((prev) => ({ ...prev, image_url: url }))
+    } catch (err) { showError(err) }
+  }
+
   const loadAdminHistory = useCallback(async () => {
     setHistoryError('')
     setHistoryLoading(true)
@@ -312,6 +360,7 @@ export default function AdminPage() {
   // hanya jalan setelah render, jadi tidak masalah urutannya.
   useEffect(() => {
     if (auth && auth.user?.role === 'admin' && tab === 'history') loadAdminHistory()
+    if (auth && auth.user?.role === 'admin' && tab === 'toko') loadShop()
   }, [auth, tab, loadAdminHistory])
 
   // Cetak / unduh rekap dari filter form APA ADANYA saat tombol
@@ -1080,6 +1129,9 @@ export default function AdminPage() {
           <button type="button" className={`admin-tab${tab === 'user' ? ' admin-tab--active' : ''}`} onClick={() => setTab('user')}>
             User
           </button>
+          <button type="button" className={`admin-tab${tab === 'toko' ? ' admin-tab--active' : ''}`} onClick={() => setTab('toko')}>
+            Produk Toko
+          </button>
           <button type="button" className={`admin-tab${tab === 'history' ? ' admin-tab--active' : ''}`} onClick={() => setTab('history')}>
             History
           </button>
@@ -1722,6 +1774,75 @@ export default function AdminPage() {
           </div>
         )}
 
+                {tab === 'toko' && (
+          <section className="admin-card" aria-label="Produk supermarket kecil">
+            <h2>Produk Toko — Supermarket Kecil</h2>
+            <p className="admin-muted admin-small">
+              Katalog terpisah dari menu restoran, pelanggan meja tidak melihatnya.
+              Produk berlabel (contoh) adalah contoh, ganti dengan produk dan harga asli.
+              Stok -1 berarti tidak dilacak, 0 habis.
+            </p>
+            <form onSubmit={handleSaveShopProduct}>
+              <label className="admin-field"><span>Nama produk</span>
+                <input type="text" value={shopForm.name} onChange={(e) => setShopForm({ ...shopForm, name: e.target.value })} required />
+              </label>
+              <label className="admin-field"><span>Kategori</span>
+                <select value={shopForm.category_id} onChange={(e) => setShopForm({ ...shopForm, category_id: e.target.value })} required>
+                  {shopCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+              <label className="admin-field"><span>Harga (yen)</span>
+                <input type="number" min="0" inputMode="numeric" value={shopForm.price} onChange={(e) => setShopForm({ ...shopForm, price: e.target.value })} required />
+              </label>
+              <label className="admin-field"><span>Stok (-1 tidak dilacak)</span>
+                <input type="number" min="-1" inputMode="numeric" value={shopForm.stock} onChange={(e) => setShopForm({ ...shopForm, stock: e.target.value })} />
+              </label>
+              <label className="admin-field"><span>Foto produk (opsional)</span>
+                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => handleShopPhoto(e.target.files?.[0])} />
+              </label>
+              {shopForm.image_url && <p className="admin-muted admin-small">Foto: {shopForm.image_url}</p>}
+              <label className="admin-check">
+                <input type="checkbox" checked={shopForm.is_active} onChange={(e) => setShopForm({ ...shopForm, is_active: e.target.checked })} />
+                Produk aktif (tampil di kasir)
+              </label>
+              <button type="submit" className="admin-login-button" disabled={shopBusy}>
+                {shopBusy ? 'Menyimpan…' : shopForm.id ? 'Simpan Perubahan Produk' : 'Tambah Produk Toko'}
+              </button>
+              {shopForm.id && (
+                <button type="button" onClick={() => setShopForm({ id: null, category_id: shopForm.category_id, name: '', price: '', stock: '-1', image_url: '', is_active: true })}>
+                  Batal ubah
+                </button>
+              )}
+            </form>
+            <div className="admin-row-actions">
+              <input type="text" placeholder="Kategori toko baru" value={newShopCategory} onChange={(e) => setNewShopCategory(e.target.value)} />
+              <button type="button" onClick={async () => {
+                if (!newShopCategory.trim()) return
+                try { await createShopCategory(newShopCategory.trim()); setNewShopCategory(''); await loadShop() }
+                catch (err) { showError(err) }
+              }}>Tambah Kategori</button>
+            </div>
+            <ul className="admin-history-list">
+              {shopProducts.map((p) => (
+                <li key={p.id} className="admin-history-row">
+                  <div>
+                    <strong>{p.name} · {formatYen(p.price)}</strong>
+                    <p className="admin-muted admin-small">{p.category} · Stok {p.stock === -1 ? 'tidak dilacak' : p.stock} · {p.is_active ? 'Aktif' : 'Nonaktif'}</p>
+                  </div>
+                  <div className="admin-row-actions">
+                    <button type="button" onClick={() => setShopForm({ id: p.id, category_id: String(p.category_id), name: p.name, price: String(p.price), stock: String(p.stock), image_url: p.image_url || '', is_active: p.is_active })}>Ubah</button>
+                    {p.is_active && (
+                      <button type="button" className="admin-button--danger" onClick={async () => {
+                        try { await deleteShopProduct(p.id); await loadShop() } catch (err) { showError(err) }
+                      }}>Nonaktifkan</button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {tab === 'history' && (
           <section className="admin-card">
             <h2>History pembayaran</h2>
@@ -1815,15 +1936,17 @@ export default function AdminPage() {
                   <li key={row.payment_id} className="admin-history-row">
                     <div>
                       <strong>
-                        {row.bill_code} · Meja {row.table_number} · {formatYen(row.total)}
+                        {row.bill_code} · {row.source === 'toko' ? 'Toko' : `Meja ${row.table_number}`} · {formatYen(row.total)}
                       </strong>
                       <p className="admin-muted admin-small">
                         Waktu bayar: {new Date(row.created_at).toLocaleString('id-ID')} · Kasir: {row.cashier || '-'} · Dibayar {formatYen(row.amount_paid)}, kembalian {formatYen(row.change_amount)} · Tax {row.tax_percent}%{row.tax_note ? ` · ${row.tax_note}` : ''}
                       </p>
                     </div>
-                    <button type="button" className="admin-button--danger" onClick={() => handleDeleteHistoryItem(row)}>
-                      Hapus
-                    </button>
+                    {row.source !== 'toko' && (
+                      <button type="button" className="admin-button--danger" onClick={() => handleDeleteHistoryItem(row)}>
+                        Hapus
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

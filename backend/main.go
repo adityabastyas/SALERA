@@ -35,6 +35,9 @@ var tablesActiveSQL string
 //go:embed migrations/004_tables_finished.sql
 var tablesFinishedSQL string
 
+//go:embed migrations/005_shop.sql
+var shopSQL string
+
 func main() {
 	loadEnvFile(".env") // file .env opsional; kalau tidak ada, pakai environment biasa
 
@@ -65,8 +68,17 @@ func main() {
 		logger.Error("gagal migrasi kolom finished meja", "error", err)
 		os.Exit(1)
 	}
+	if err := db.Migrate(conn, shopSQL); err != nil {
+		logger.Error("gagal migrasi toko", "error", err)
+		os.Exit(1)
+	}
 	if err := db.Seed(conn); err != nil {
 		logger.Error("gagal seed database", "error", err)
+		os.Exit(1)
+	}
+
+	if err := db.SeedShop(conn); err != nil {
+		logger.Error("gagal seed produk toko", "error", err)
 		os.Exit(1)
 	}
 
@@ -149,6 +161,15 @@ func registerRoutes(mux *http.ServeMux, srv *handlers.Server) {
 	// UpdatePrinterSettings): routing dan Tax tetap admin saja di atas.
 	mux.HandleFunc("PUT /api/settings/printer", staff(srv.UpdatePrinterSettings))
 	mux.HandleFunc("GET /api/events", staff(srv.Events))
+
+	// Supermarket kecil: katalog terpisah dari menu restoran.
+	mux.HandleFunc("GET /api/shop/categories", staff(srv.ListShopCategories))
+	mux.HandleFunc("POST /api/shop/categories", adminOnly(srv.CreateShopCategory))
+	mux.HandleFunc("GET /api/shop/products", staff(srv.ListShopProducts))
+	mux.HandleFunc("POST /api/shop/products", adminOnly(srv.CreateShopProduct))
+	mux.HandleFunc("PUT /api/shop/products/{id}", adminOnly(srv.UpdateShopProduct))
+	mux.HandleFunc("DELETE /api/shop/products/{id}", adminOnly(srv.DeleteShopProduct))
+	mux.HandleFunc("POST /api/shop/sales", staff(srv.CreateShopSale))
 
 	// Kasir saja: pesanan manual dari buku.
 	mux.HandleFunc("POST /api/orders/manual", kasirOnly(srv.CreateManualOrder))

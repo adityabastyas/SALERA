@@ -1,0 +1,379 @@
+package handlers
+
+import (
+	"database/sql"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"salira-backend/internal/db"
+)
+
+// Supermarket kecil Salira: katalog produk terpisah dari menu restoran.
+// Produk tidak punya barcode, kasir mengetuk tombol produk di layar
+// Kasir. Tax ikut pengaturan Tax yang ada (default, bisa diubah pemilik
+// nanti). Stok berkurang saat terjual; stock -1 tidak dilacak, 0 habis.
+
+type ShopCategory struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	SortOrder int    `json:"sort_order"`
+}
+
+type ShopProduct struct {
+	ID         int64  `json:"id"`
+	CategoryID int64  `json:"category_id"`
+	Category   string `json:"category"`
+	Name       string `json:"name"`
+	Price      int    `json:"price"`
+	ImageURL   string `json:"image_url"`
+	Stock      int    `json:"stock"`
+	IsActive   bool   `json:"is_active"`
+}
+
+type ShopSaleItem struct {
+	ProductID int64  `json:"product_id"`
+	Name      string `json:"name"`
+	Price     int    `json:"price"`
+	Qty       int    `json:"qty"`
+	Subtotal  int    `json:"subtotal"`
+}
+
+// GET /api/shop/categories — staf.
+func (s *Server) ListShopCategories(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.DB.Query("SELECT id, name, sort_order FROM shop_categories ORDER BY sort_order, name")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca kategori toko")
+		return
+	}
+	defer rows.Close()
+	out := []ShopCategory{}
+	for rows.Next() {
+		var c ShopCategory
+		if err := rows.Scan(&c.ID, &c.Name, &c.SortOrder); err == nil {
+			out = append(out, c)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// POST /api/shop/categories — admin.
+func (s *Server) CreateShopCategory(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	if name == "" {
+		writeError(w, http.StatusBadRequest, "nama kategori wajib diisi")
+		return
+	}
+	res, err := s.DB.Exec("INSERT INTO shop_categories(name, sort_order) VALUES(?, (SELECT COALESCE(MAX(sort_order),0)+1 FROM shop_categories))", name)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "kategori toko sudah ada atau gagal disimpan")
+		return
+	}
+	id, _ := res.LastInsertId()
+	writeJSON(w, http.StatusCreated, ShopCategory{ID: id, Name: name})
+}
+
+// GET /api/shop/products — staf. Default hanya aktif; ?all=1 untuk admin.
+func (s *Server) ListShopProducts(w http.ResponseWriter, r *http.Request) {
+	query := `SELECT p.id, p.category_id, c.name, p.name, p.price, p.image_url, p.stock, p.is_active
+		FROM shop_products p JOIN shop_categories c ON c.id = p.category_id`
+	if r.URL.Query().Get("all") != "1" {
+		query += " WHERE p.is_active = 1"
+	}
+	query += " ORDER BY c.sort_order, c.name, p.name"
+	rows, err := s.DB.Query(query)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membaca produk toko")
+		return
+	}
+	defer rows.Close()
+	out := []ShopProduct{}
+	for rows.Next() {
+		var p ShopProduct
+		var active int
+		if err := rows.Scan(&p.ID, &p.CategoryID, &p.Category, &p.Name, &p.Price, &p.ImageURL, &p.Stock, &active); err == nil {
+			p.IsActive = active == 1
+			out = append(out, p)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type shopProductBody struct {
+	CategoryID *int64  `json:"category_id"`
+	Name       *string `json:"name"`
+	Price      *int    `json:"price"`
+	ImageURL   *string `json:"image_url"`
+	Stock      *int    `json:"stock"`
+	IsActive   *bool   `json:"is_active"`
+}
+
+func validateShopProduct(b shopProductBody, creating bool) string {
+	if creating && (b.CategoryID == nil || b.Name == nil || b.Price == nil) {
+		return "kategori, nama, dan harga produk wajib diisi"
+	}
+	if b.Name != nil && strings.TrimSpace(*b.Name) == "" {
+		return "nama produk wajib diisi"
+	}
+	if b.Price != nil && *b.Price < 0 {
+		return "harga tidak boleh negatif"
+	}
+	if b.Stock != nil && *b.Stock < -1 {
+		return "stok minimal -1 (tidak dilacak)"
+	}
+	return ""
+}
+
+// POST /api/shop/products — admin.
+func (s *Server) CreateShopProduct(w http.ResponseWriter, r *http.Request) {
+	var body shopProductBody
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if msg := validateShopProduct(body, true); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	stock := -1
+	if body.Stock != nil {
+		stock = *body.Stock
+	}
+	image := ""
+	if body.ImageURL != nil {
+		image = strings.TrimSpace(*body.ImageURL)
+	}
+	active := 1
+	if body.IsActive != nil && !*body.IsActive {
+		active = 0
+	}
+	res, err := s.DB.Exec(
+		"INSERT INTO shop_products(category_id, name, price, image_url, stock, is_active, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)",
+		*body.CategoryID, strings.TrimSpace(*body.Name), *body.Price, image, stock, active, time.Now().UTC().Format(time.RFC3339))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "gagal menyimpan produk toko (kategori tidak ditemukan?)")
+		return
+	}
+	id, _ := res.LastInsertId()
+	writeJSON(w, http.StatusCreated, map[string]any{"id": id})
+}
+
+// PUT /api/shop/products/{id} — admin. Hanya field yang dikirim.
+func (s *Server) UpdateShopProduct(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id produk tidak valid")
+		return
+	}
+	var body shopProductBody
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if msg := validateShopProduct(body, false); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	sets := []string{}
+	args := []any{}
+	add := func(col string, v any) { sets = append(sets, col+" = ?"); args = append(args, v) }
+	if body.CategoryID != nil {
+		add("category_id", *body.CategoryID)
+	}
+	if body.Name != nil {
+		add("name", strings.TrimSpace(*body.Name))
+	}
+	if body.Price != nil {
+		add("price", *body.Price)
+	}
+	if body.ImageURL != nil {
+		add("image_url", strings.TrimSpace(*body.ImageURL))
+	}
+	if body.Stock != nil {
+		add("stock", *body.Stock)
+	}
+	if body.IsActive != nil {
+		v := 0
+		if *body.IsActive {
+			v = 1
+		}
+		add("is_active", v)
+	}
+	if len(sets) == 0 {
+		writeError(w, http.StatusBadRequest, "tidak ada field yang diubah")
+		return
+	}
+	args = append(args, id)
+	res, err := s.DB.Exec("UPDATE shop_products SET "+strings.Join(sets, ", ")+" WHERE id = ?", args...)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "gagal mengubah produk toko")
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		writeError(w, http.StatusNotFound, "produk toko tidak ditemukan")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": id})
+}
+
+// DELETE /api/shop/products/{id} — admin. Soft delete (nonaktif),
+// supaya riwayat penjualan toko tetap utuh.
+func (s *Server) DeleteShopProduct(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "id produk tidak valid")
+		return
+	}
+	res, err := s.DB.Exec("UPDATE shop_products SET is_active = 0 WHERE id = ?", id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal menonaktifkan produk toko")
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		writeError(w, http.StatusNotFound, "produk toko tidak ditemukan")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": id, "is_active": false})
+}
+
+// POST /api/shop/sales — staf (kasir/admin di meja kasir).
+// Body: {items:[{product_id, qty}], amount_paid}
+// Harga selalu dibaca ulang dari database; kurang bayar ditolak;
+// stok berkurang dalam transaksi yang sama.
+func (s *Server) CreateShopSale(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Items []struct {
+			ProductID int64 `json:"product_id"`
+			Qty       int   `json:"qty"`
+		} `json:"items"`
+		AmountPaid int `json:"amount_paid"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if len(body.Items) == 0 {
+		writeError(w, http.StatusBadRequest, "keranjang toko masih kosong")
+		return
+	}
+	// Gabungkan produk yang sama supaya cek stok tidak dobel.
+	qtyByID := map[int64]int{}
+	order := []int64{}
+	for _, it := range body.Items {
+		if it.Qty <= 0 {
+			writeError(w, http.StatusBadRequest, "jumlah produk harus lebih dari 0")
+			return
+		}
+		if _, seen := qtyByID[it.ProductID]; !seen {
+			order = append(order, it.ProductID)
+		}
+		qtyByID[it.ProductID] += it.Qty
+	}
+
+	// Tax dibaca sebelum transaksi: koneksi SQLite hanya satu, query
+	// pengaturan di tengah transaksi terbuka akan deadlock.
+	taxEnabled, taxPercent, taxLabel := s.taxSettings()
+	tx, err := s.DB.Begin()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal memulai transaksi toko")
+		return
+	}
+	defer tx.Rollback()
+
+	items := []ShopSaleItem{}
+	subtotal := 0
+	for _, pid := range order {
+		var name string
+		var price, stock, active int
+		err := tx.QueryRow("SELECT name, price, stock, is_active FROM shop_products WHERE id = ?", pid).
+			Scan(&name, &price, &stock, &active)
+		if err == sql.ErrNoRows {
+			writeError(w, http.StatusBadRequest, "produk toko tidak ditemukan")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "gagal membaca produk toko")
+			return
+		}
+		if active != 1 {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("produk %s sedang nonaktif", name))
+			return
+		}
+		qty := qtyByID[pid]
+		if stock >= 0 && qty > stock {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("stok %s tinggal %d", name, stock))
+			return
+		}
+		if stock >= 0 {
+			if _, err := tx.Exec("UPDATE shop_products SET stock = stock - ? WHERE id = ? AND stock >= ?", qty, pid, qty); err != nil {
+				writeError(w, http.StatusInternalServerError, "gagal mengurangi stok toko")
+				return
+			}
+		}
+		line := price * qty
+		subtotal += line
+		items = append(items, ShopSaleItem{ProductID: pid, Name: name, Price: price, Qty: qty, Subtotal: line})
+	}
+
+	taxAmount := db.CalcTax(subtotal, taxPercent, taxEnabled)
+	total := subtotal + taxAmount
+	if body.AmountPaid < total {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("uang kurang %d yen", total-body.AmountPaid))
+		return
+	}
+	change := body.AmountPaid - total
+	now := time.Now().UTC().Format(time.RFC3339)
+	user := currentUser(r)
+	// Kode sementara unik, diganti SLR-T-<id> setelah insert.
+	tmpCode := fmt.Sprintf("SLR-T-TMP-%d", time.Now().UnixNano())
+	res, err := tx.Exec(
+		`INSERT INTO shop_sales(code, subtotal, tax_percent, tax_enabled, tax_amount, total,
+		 amount_paid, change_amount, cashier_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		tmpCode, subtotal, taxPercent, boolInt(taxEnabled), taxAmount, total,
+		body.AmountPaid, change, user.ID, now)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal menyimpan penjualan toko")
+		return
+	}
+	saleID, _ := res.LastInsertId()
+	code := fmt.Sprintf("SLR-T-%03d", saleID)
+	if _, err := tx.Exec("UPDATE shop_sales SET code = ? WHERE id = ?", code, saleID); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membuat kode penjualan toko")
+		return
+	}
+	for _, it := range items {
+		if _, err := tx.Exec(
+			"INSERT INTO shop_sale_items(sale_id, product_id, name_snapshot, price_snapshot, qty, subtotal) VALUES(?, ?, ?, ?, ?, ?)",
+			saleID, it.ProductID, it.Name, it.Price, it.Qty, it.Subtotal); err != nil {
+			writeError(w, http.StatusInternalServerError, "gagal menyimpan item penjualan toko")
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal menyelesaikan penjualan toko")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"id": saleID, "code": code, "source": "toko",
+		"items": items, "subtotal": subtotal,
+		"tax_label": taxLabel, "tax_percent": taxPercent, "tax_enabled": taxEnabled,
+		"tax_amount": taxAmount, "total": total,
+		"amount_paid": body.AmountPaid, "change": change,
+		"created_at": now,
+	})
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}

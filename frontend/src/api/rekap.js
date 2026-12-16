@@ -216,7 +216,7 @@ export function printRecap({ rows = [], period = '', printedBy = '-', truncated 
     .map(
       (row) => `<tr>
         <td>${escapeHtml(formatDateTime(row.created_at))}</td>
-        <td class="c">${escapeHtml(row.table_number)}</td>
+        <td class="c">${escapeHtml(row.source === 'toko' ? 'Toko' : row.table_number)}</td>
         <td>${escapeHtml(row.bill_code)}</td>
         <td>${escapeHtml(row.cashier || '-')}</td>
         <td class="r">${formatYen(row.subtotal)}</td>
@@ -396,7 +396,7 @@ export function buildRecapPdfBytes({
   function rowCells(row) {
     return [
       formatDateTime(row.created_at),
-      String(row.table_number ?? '-'),
+      row.source === 'toko' ? 'Toko' : String(row.table_number ?? '-'),
       truncateText(row.bill_code, 14),
       truncateText(row.cashier || '-', 13),
       formatYen(row.subtotal),

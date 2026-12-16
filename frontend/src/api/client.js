@@ -444,3 +444,33 @@ export function createManualOrder({ tableId, items, note = '', sendToKitchen }) 
   })
 }
 
+
+// --- Supermarket kecil (toko) ---
+// Katalog terpisah dari menu restoran. Produk tanpa barcode, kasir
+// mengetuk tombol produk. Harga integer yen, stock -1 tidak dilacak.
+export function getShopCategories() {
+  return staffRequest('/api/shop/categories')
+}
+export function createShopCategory(name) {
+  return staffRequest('/api/shop/categories', { method: 'POST', body: JSON.stringify({ name }) })
+}
+export function getShopProducts(all = false) {
+  return staffRequest(`/api/shop/products${all ? '?all=1' : ''}`)
+}
+export function createShopProduct(product) {
+  return staffRequest('/api/shop/products', { method: 'POST', body: JSON.stringify(product) })
+}
+export function updateShopProduct(id, patch) {
+  return staffRequest(`/api/shop/products/${id}`, { method: 'PUT', body: JSON.stringify(patch) })
+}
+export function deleteShopProduct(id) {
+  return staffRequest(`/api/shop/products/${id}`, { method: 'DELETE' })
+}
+// items: [{product_id, qty}]; amountPaid integer yen. Kurang bayar
+// ditolak backend. Jawaban berisi kode SLR-T-..., total, kembalian.
+export function createShopSale(items, amountPaid) {
+  return staffRequest('/api/shop/sales', {
+    method: 'POST',
+    body: JSON.stringify({ items, amount_paid: amountPaid }),
+  })
+}

@@ -317,7 +317,18 @@ function bridgeReceiptPayload(bill, payment, paymentTimeLabel, opts) {
   }
 }
 
+// Job otomatis yang sama tidak boleh membuka dialog cetak browser
+// berulang-ulang (mis. SSE/polling memanggil dua kali, atau tes lokal
+// tanpa bridge). Cetak manual selalu boleh.
+const seenAutoPrintJobs = new Set()
+
 async function tryBridgeThenBrowser(payload, browserFallback) {
+  if (!payload.manual) {
+    if (seenAutoPrintJobs.has(payload.job_id)) {
+      return { method: 'browser', ok: true, error: 'duplicate' }
+    }
+    seenAutoPrintJobs.add(payload.job_id)
+  }
   let result
   try {
     result = await sendPrintJob(payload)
@@ -355,4 +366,30 @@ export function printReceipt(bill, payment, paymentTimeLabel, opts = {}) {
   return tryBridgeThenBrowser(payload, () =>
     printReceiptViaBrowser(bill, payment, paymentTimeLabel),
   )
+}
+
+// Struk supermarket kecil: jalur yang sama dengan struk kasir
+// (bridge peran kasir, laci hanya setelah bayar lunas, barcode kode
+// transaksi SLR-T-...). table_number 0 karena penjualan toko tidak
+// memakai meja; catatan payload menandai penjualan toko.
+export function printShopReceipt(sale, paymentTimeLabel, opts = {}) {
+  const bill = {
+    table_number: 0,
+    bill_code: sale.code,
+    subtotal: sale.subtotal,
+    tax_label: sale.tax_label || 'Tax',
+    tax_percent: sale.tax_percent,
+    tax_enabled: sale.tax_enabled,
+    tax_amount: sale.tax_amount,
+    total: sale.total,
+    orders: [{ items: sale.items || [] }],
+  }
+  const payment = {
+    payment_id: `toko-${sale.id}`,
+    total: sale.total,
+    tax_amount: sale.tax_amount,
+    amount_paid: sale.amount_paid,
+    change: sale.change,
+  }
+  return printReceipt(bill, payment, paymentTimeLabel, opts)
 }
