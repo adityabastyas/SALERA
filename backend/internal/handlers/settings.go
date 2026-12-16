@@ -29,6 +29,9 @@ type PrinterSettings struct {
 	KitchenPrinterConnection string `json:"kitchen_printer_connection"`
 	KitchenPrinterWidthMM    int    `json:"kitchen_printer_width_mm"`
 	DrawerEnabled            bool   `json:"drawer_enabled"`
+	// TicketPrintMode: dapur | kasir | gabung — tempat tiket pesanan
+	// dapur dicetak. gabung = tiket + struk di satu printer kasir.
+	TicketPrintMode string `json:"ticket_print_mode"`
 }
 
 // GET /api/settings — staf. Mengembalikan mode + Tax + printer saat ini.
@@ -51,6 +54,7 @@ func (s *Server) GetSettings(w http.ResponseWriter, r *http.Request) {
 		"kitchen_printer_connection": printer.KitchenPrinterConnection,
 		"kitchen_printer_width_mm":   printer.KitchenPrinterWidthMM,
 		"drawer_enabled":             printer.DrawerEnabled,
+		"ticket_print_mode":          printer.TicketPrintMode,
 	})
 }
 
@@ -70,6 +74,7 @@ func (s *Server) UpdatePrinterSettings(w http.ResponseWriter, r *http.Request) {
 		KitchenPrinterConnection *string `json:"kitchen_printer_connection"`
 		KitchenPrinterWidthMM    *int    `json:"kitchen_printer_width_mm"`
 		DrawerEnabled            *bool   `json:"drawer_enabled"`
+		TicketPrintMode          *string `json:"ticket_print_mode"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -170,6 +175,16 @@ func (s *Server) UpdatePrinterSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.KitchenPrinterWidthMM != nil {
 		if err := save("kitchen_printer_width_mm", strconv.Itoa(*body.KitchenPrinterWidthMM)); err != nil {
+			fail()
+			return
+		}
+	}
+	if body.TicketPrintMode != nil {
+		if *body.TicketPrintMode != "dapur" && *body.TicketPrintMode != "kasir" && *body.TicketPrintMode != "gabung" {
+			writeError(w, http.StatusBadRequest, "ticket_print_mode harus dapur, kasir, atau gabung")
+			return
+		}
+		if err := save("ticket_print_mode", *body.TicketPrintMode); err != nil {
 			fail()
 			return
 		}

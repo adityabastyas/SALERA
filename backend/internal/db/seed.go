@@ -154,6 +154,7 @@ func Seed(conn *sql.DB) error {
 		"kitchen_printer_connection": "usb",
 		"kitchen_printer_width_mm":   "80",
 		"drawer_enabled":             "1",
+		"ticket_print_mode":          "gabung", // dapur | kasir | gabung (satu printer kasir)
 	}
 	for k, v := range settings {
 		if _, err := tx.Exec("INSERT INTO settings(key, value) VALUES(?, ?)", k, v); err != nil {

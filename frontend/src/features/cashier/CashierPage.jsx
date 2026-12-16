@@ -23,7 +23,7 @@ import {
   updatePrinterSettings,
 } from '../../api/client.js'
 import { playOrderSound, unlockSound } from '../../api/sound.js'
-import { printReceipt } from '../../api/print.js'
+import { printKitchenTicket, printReceipt } from '../../api/print.js'
 import { getBridgeStatus } from '../../api/bridge.js'
 import './CashierPage.css'
 
@@ -363,10 +363,24 @@ export default function CashierPage() {
         o.routing_mode !== 'dapur' &&
         o.source !== 'kasir_manual',
     )
-    fresh.forEach((o) => seenOrderIdsRef.current.add(o.id))
+    // Tiket mode satu printer mencakup pesanan manual kasir juga,
+    // jadi daftarnya dihitung sebelum id ditandai terlihat.
+    const ticketFresh = allOrders.filter(
+      (o) => !seenOrderIdsRef.current.has(o.id) && o.routing_mode !== 'kasir',
+    )
+    allOrders.forEach((o) => seenOrderIdsRef.current.add(o.id))
     if (fresh.length > 0) playOrderSound(mutedRef.current)
+    // Mode satu printer: tiket pesanan dapur tercetak otomatis di
+    // printer kasir begitu checkout, tanpa tombol. Laci tidak terbuka.
+    if (
+      settings?.printer_enabled &&
+      settings?.cashier_printer_enabled &&
+      (settings?.ticket_print_mode || 'gabung') === 'gabung'
+    ) {
+      ticketFresh.forEach((o) => void printKitchenTicket(o))
+    }
     return undefined
-  }, [bills, auth])
+  }, [bills, auth, settings])
 
   useEffect(() => {
     if (!selectedBill) return
@@ -590,6 +604,7 @@ export default function CashierPage() {
       setPrinterDraft({
         printer_enabled: settings.printer_enabled,
         drawer_enabled: settings.drawer_enabled,
+        ticket_print_mode: settings.ticket_print_mode || 'gabung',
       })
     }
   }, [settings, printerDraft])
@@ -885,6 +900,17 @@ export default function CashierPage() {
                   onChange={(e) => setPrinterDraft({ ...printerDraft, drawer_enabled: e.target.checked })}
                 />
                 Laci aktif
+              </label>
+              <label className="cashier-field">
+                <span>Tiket pesanan dapur dicetak di</span>
+                <select
+                  value={printerDraft.ticket_print_mode || 'gabung'}
+                  onChange={(e) => setPrinterDraft({ ...printerDraft, ticket_print_mode: e.target.value })}
+                >
+                  <option value="gabung">Dapur + kasir satu printer (di kasir)</option>
+                  <option value="dapur">Printer dapur sendiri</option>
+                  <option value="kasir">Tidak dicetak, hanya struk kasir</option>
+                </select>
               </label>
               <button type="button" onClick={handleSavePrinter} disabled={savingPrinter}>
                 {savingPrinter ? 'Menyimpan…' : 'Simpan saklar'}

@@ -160,6 +160,10 @@ func (s *Server) printerSettings() PrinterSettings {
 	if mode != "gabung" && mode != "pisah" {
 		mode = "gabung"
 	}
+	ticketMode := db.GetSetting(s.DB, "ticket_print_mode", "gabung")
+	if ticketMode != "dapur" && ticketMode != "kasir" && ticketMode != "gabung" {
+		ticketMode = "gabung"
+	}
 	connection := func(key string) string {
 		c := db.GetSetting(s.DB, key, "usb")
 		if c != "usb" && c != "ethernet" && c != "bluetooth" {
@@ -179,6 +183,7 @@ func (s *Server) printerSettings() PrinterSettings {
 		KitchenPrinterConnection: connection("kitchen_printer_connection"),
 		KitchenPrinterWidthMM:    width("kitchen_printer_width_mm"),
 		DrawerEnabled:            db.GetSetting(s.DB, "drawer_enabled", "1") == "1",
+		TicketPrintMode:          ticketMode,
 	}
 }
 

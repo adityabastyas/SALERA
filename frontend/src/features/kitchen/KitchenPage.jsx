@@ -129,7 +129,7 @@ export default function KitchenPage() {
       // Cetak hanya kalau saklar utama dan printer dapur sama-sama ON.
       for (const order of freshOrders) {
         playOrderSound(mutedRef.current)
-        if (settingsData.printer_enabled && settingsData.kitchen_printer_enabled) {
+        if (settingsData.printer_enabled && settingsData.kitchen_printer_enabled && (settingsData.ticket_print_mode || 'gabung') === 'dapur') {
           void printKitchenTicket(order).then(applyPrintResult)
         }
       }
@@ -181,7 +181,7 @@ export default function KitchenPage() {
   useEffect(() => {
     if (!auth || !settings) return
     void refreshPrinterStatus(
-      Boolean(settings.printer_enabled && settings.kitchen_printer_enabled),
+      Boolean(settings.printer_enabled && settings.kitchen_printer_enabled && (settings.ticket_print_mode || 'gabung') === 'dapur'),
     )
   }, [auth, settings, refreshPrinterStatus])
 
@@ -230,7 +230,7 @@ export default function KitchenPage() {
   function handlePrintTicket(order) {
     // Cetak manual menghormati saklar yang sama dengan cetak otomatis:
     // kalau printer dapur nonaktif, tidak ada yang dicetak.
-    if (!(settings?.printer_enabled && settings?.kitchen_printer_enabled)) {
+    if (!(settings?.printer_enabled && settings?.kitchen_printer_enabled && (settings?.ticket_print_mode || 'gabung') === 'dapur')) {
       setPrintNotice('Printer dapur nonaktif di pengaturan, tiket tidak dicetak. Aktifkan dulu di Pengaturan (admin/kasir) kalau mau mencetak.')
       return
     }

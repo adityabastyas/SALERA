@@ -159,6 +159,7 @@ export default function AdminPage() {
     kitchen_printer_connection: 'usb',
     kitchen_printer_width_mm: 80,
     drawer_enabled: true,
+    ticket_print_mode: 'gabung',
   })
   const [savingPrinter, setSavingPrinter] = useState(false)
 
@@ -216,6 +217,7 @@ export default function AdminPage() {
         kitchen_printer_connection: freshSettings.kitchen_printer_connection,
         kitchen_printer_width_mm: freshSettings.kitchen_printer_width_mm,
         drawer_enabled: freshSettings.drawer_enabled,
+        ticket_print_mode: freshSettings.ticket_print_mode || 'gabung',
       })
     } catch (err) {
       if (!handleAuthError(err)) {
@@ -828,6 +830,7 @@ export default function AdminPage() {
         kitchen_printer_connection: printerForm.kitchen_printer_connection,
         kitchen_printer_width_mm: Number(printerForm.kitchen_printer_width_mm),
         drawer_enabled: printerForm.drawer_enabled,
+        ticket_print_mode: printerForm.ticket_print_mode,
       })
       setSettings((prev) => ({ ...(prev || {}), ...saved }))
       setNotice('Pengaturan printer & laci disimpan. Ini pengaturan saja: cetak fisik ke printer USB diuji di tahap hardware berikutnya.')
@@ -1508,6 +1511,24 @@ export default function AdminPage() {
                       name="printer-mode"
                       checked={printerForm.printer_mode === value}
                       onChange={() => setPrinterForm({ ...printerForm, printer_mode: value })}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+              <fieldset className="admin-variant-group">
+                <legend>Tiket pesanan dapur dicetak di</legend>
+                {[
+                  ['gabung', 'Dapur + kasir satu printer — tiket pesanan dan struk bayar tercetak di printer kasir'],
+                  ['dapur', 'Printer dapur sendiri — tiket di dapur, struk di kasir'],
+                  ['kasir', 'Tidak dicetak — hanya struk bayar di kasir'],
+                ].map(([value, label]) => (
+                  <label key={value} className="admin-check">
+                    <input
+                      type="radio"
+                      name="ticket-print-mode"
+                      checked={printerForm.ticket_print_mode === value}
+                      onChange={() => setPrinterForm({ ...printerForm, ticket_print_mode: value })}
                     />
                     {label}
                   </label>
