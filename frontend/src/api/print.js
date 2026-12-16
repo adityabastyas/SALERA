@@ -231,7 +231,7 @@ function bridgeTicketPayload(order, opts) {
   return {
     job_id: jobId,
     kind: 'ticket',
-    expected_role: 'dapur',
+    expected_role: opts?.expectedRole || 'dapur',
     force: manual,
     manual,
     table_number: Number(order.table_number),

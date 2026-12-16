@@ -377,7 +377,7 @@ export default function CashierPage() {
       settings?.cashier_printer_enabled &&
       (settings?.ticket_print_mode || 'gabung') === 'gabung'
     ) {
-      ticketFresh.forEach((o) => void printKitchenTicket(o))
+      ticketFresh.forEach((o) => void printKitchenTicket(o, { expectedRole: 'kasir' }))
     }
     return undefined
   }, [bills, auth, settings])
