@@ -386,6 +386,39 @@ export default function CashierPage() {
     if (!billsLoadedOnceRef.current) {
       allOrders.forEach((o) => seenOrderIdsRef.current.add(o.id))
       billsLoadedOnceRef.current = true
+      // Antrian tiket: pesanan yang checkout saat layar Kasir tidak
+      // terbuka (mis. sedang di Admin) tetap dicetak begitu Kasir
+      // dibuka, urut dari yang paling lama. Yang sudah pernah
+      // dicetak di perangkat ini tidak dicetak ulang.
+      if (
+        settings?.printer_enabled &&
+        settings?.cashier_printer_enabled &&
+        (settings?.ticket_print_mode || 'gabung') === 'gabung'
+      ) {
+        let printed = []
+        try {
+          printed = JSON.parse(localStorage.getItem('salira:printed-tickets') || '[]')
+        } catch { printed = [] }
+        const printedSet = new Set(printed)
+        const queue = allOrders
+          .filter(
+            (o) =>
+              !printedSet.has(o.id) &&
+              o.routing_mode !== 'kasir' &&
+              (o.status === 'baru' || o.status === 'dimasak'),
+          )
+          .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
+        queue.forEach((o) => {
+          printedSet.add(o.id)
+          void printKitchenTicket(o, { expectedRole: 'kasir' })
+        })
+        try {
+          localStorage.setItem(
+            'salira:printed-tickets',
+            JSON.stringify([...printedSet].slice(-300)),
+          )
+        } catch { /* penyimpanan penuh: abaikan */ }
+      }
       return undefined
     }
     const fresh = allOrders.filter(
@@ -408,7 +441,16 @@ export default function CashierPage() {
       settings?.cashier_printer_enabled &&
       (settings?.ticket_print_mode || 'gabung') === 'gabung'
     ) {
-      ticketFresh.forEach((o) => void printKitchenTicket(o, { expectedRole: 'kasir' }))
+      ticketFresh.forEach((o) => {
+        try {
+          const printed = JSON.parse(localStorage.getItem('salira:printed-tickets') || '[]')
+          if (!printed.includes(o.id)) {
+            printed.push(o.id)
+            localStorage.setItem('salira:printed-tickets', JSON.stringify(printed.slice(-300)))
+          }
+        } catch { /* abaikan */ }
+        void printKitchenTicket(o, { expectedRole: 'kasir' })
+      })
     }
     return undefined
   }, [bills, billsReady, auth, settings])
