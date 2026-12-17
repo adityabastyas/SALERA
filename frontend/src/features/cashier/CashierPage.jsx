@@ -28,6 +28,7 @@ import {
 import { playOrderSound, unlockSound } from '../../api/sound.js'
 import { printKitchenTicket, printReceipt, printShopReceipt } from '../../api/print.js'
 import { getBridgeStatus } from '../../api/bridge.js'
+import { photoForMenu } from '../../api/menuPhotos.js'
 import './CashierPage.css'
 
 // Tampilan kasir: tablet kasir, di rute /cashier. Harus login dulu
@@ -154,6 +155,17 @@ export default function CashierPage() {
   const mutedRef = useRef(muted)
   const seenOrderIdsRef = useRef(new Set())
   const billsLoadedOnceRef = useRef(false)
+  const billCodeInputRef = useRef(null)
+
+  // Kolom kode tagihan siap menerima scan barcode: fokus otomatis saat
+  // tab Tagihan dibuka dan setelah pembayaran selesai (tagihan tertutup),
+  // supaya kasir tidak perlu klik kolomnya dulu sebelum scan. Tidak
+  // mencuri fokus saat tagihan sedang dibuka untuk dibayar.
+  useEffect(() => {
+    if (auth && tab === 'bills' && !selectedBill) {
+      billCodeInputRef.current?.focus()
+    }
+  }, [auth, tab, selectedBill])
 
   // Saklar printer & laci (boleh diubah kasir dan admin). Draft diisi
   // dari settings saat pertama kali settings dimuat, supaya polling/SSE
@@ -388,7 +400,7 @@ export default function CashierPage() {
       (o) => !seenOrderIdsRef.current.has(o.id) && o.routing_mode !== 'kasir',
     )
     allOrders.forEach((o) => seenOrderIdsRef.current.add(o.id))
-    if (fresh.length > 0) playOrderSound(mutedRef.current)
+    if (fresh.length > 0) playOrderSound(mutedRef.current, 'kasir')
     // Mode satu printer: tiket pesanan dapur tercetak otomatis di
     // printer kasir begitu checkout, tanpa tombol. Laci tidak terbuka.
     if (
@@ -533,9 +545,13 @@ export default function CashierPage() {
     setBillError('')
     try {
       openBill(await getBillByCode(code))
+      // Kosongkan supaya scan berikutnya tidak menempel di kode lama.
+      setBillCodeInput('')
     } catch (err) {
       if (!handleAuthError(err)) {
         setBillError(err.message)
+        // Pilih teks lama supaya scan ulang langsung menggantinya.
+        billCodeInputRef.current?.select()
       }
     } finally {
       setOpeningBill(false)
@@ -620,7 +636,7 @@ export default function CashierPage() {
     else {
       localStorage.removeItem('salira:cashier:sound_muted')
       unlockSound()
-      playOrderSound(false)
+      playOrderSound(false, 'kasir')
     }
   }
 
@@ -1013,6 +1029,7 @@ export default function CashierPage() {
                 <label className="cashier-field">
                   <span>Kode tagihan (scan barcode struk)</span>
                   <input
+                    ref={billCodeInputRef}
                     type="text"
                     placeholder="Contoh: SLR-5-001"
                     value={billCodeInput}
@@ -1353,27 +1370,31 @@ export default function CashierPage() {
               {filteredMenu.length === 0 ? (
                 <p className="cashier-muted">Menu tidak ditemukan untuk pilihan ini.</p>
               ) : (
-                <ul className="cashier-menu-list">
+                <div className="cashier-manual-grid">
                   {filteredMenu.map((item) => (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        className="cashier-menu-button"
-                        disabled={!canManual || item.stock === 0}
-                        onClick={() => openManualModal(item)}
-                      >
-                        <span>
-                          <strong>{item.name}</strong>
-                          <span className="cashier-muted cashier-small">
-                            {' '}
-                            · {item.category} · {stockLabel(item)}
-                          </span>
-                        </span>
-                        <strong>{formatYen(item.price)}</strong>
-                      </button>
-                    </li>
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="cashier-manual-card"
+                      disabled={!canManual || item.stock === 0}
+                      onClick={() => openManualModal(item)}
+                    >
+                      <img
+                        className="cashier-manual-photo"
+                        src={photoForMenu(item)}
+                        alt=""
+                        loading="lazy"
+                      />
+                      <span className="cashier-manual-name">{item.name}</span>
+                      <span className="cashier-manual-meta">
+                        {item.category} · {stockLabel(item)}
+                      </span>
+                      <span className="cashier-manual-price">
+                        {formatYen(item.price)}
+                      </span>
+                    </button>
                   ))}
-                </ul>
+                </div>
               )}
             </section>
 

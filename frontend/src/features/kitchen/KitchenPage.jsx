@@ -128,7 +128,7 @@ export default function KitchenPage() {
       // Bunyi + cetak otomatis untuk tiap pesanan yang benar-benar baru.
       // Cetak hanya kalau saklar utama dan printer dapur sama-sama ON.
       for (const order of freshOrders) {
-        playOrderSound(mutedRef.current)
+        playOrderSound(mutedRef.current, 'dapur')
         if (settingsData.printer_enabled && settingsData.kitchen_printer_enabled && (settingsData.ticket_print_mode || 'gabung') === 'dapur') {
           void printKitchenTicket(order).then(applyPrintResult)
         }
@@ -223,7 +223,7 @@ export default function KitchenPage() {
     else {
       localStorage.removeItem('salira:kitchen:sound_muted')
       unlockSound()
-      playOrderSound(false)
+      playOrderSound(false, 'dapur')
     }
   }
 
