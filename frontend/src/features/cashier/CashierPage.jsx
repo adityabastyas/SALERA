@@ -381,7 +381,7 @@ export default function CashierPage() {
   // kecuali pesanan manual yang dibuat kasir sendiri di layar ini.
   // Muat pertama setelah login hanya mencatat id yang sudah ada.
   useEffect(() => {
-    if (!auth || !billsReady) return undefined
+    if (!auth || !billsReady || !settings) return undefined
     const allOrders = bills.flatMap((b) => b.orders || [])
     if (!billsLoadedOnceRef.current) {
       allOrders.forEach((o) => seenOrderIdsRef.current.add(o.id))
@@ -408,16 +408,23 @@ export default function CashierPage() {
               (o.status === 'baru' || o.status === 'dimasak'),
           )
           .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
-        queue.forEach((o) => {
-          printedSet.add(o.id)
-          void printKitchenTicket(o, { expectedRole: 'kasir' })
-        })
-        try {
-          localStorage.setItem(
-            'salira:printed-tickets',
-            JSON.stringify([...printedSet].slice(-300)),
-          )
-        } catch { /* penyimpanan penuh: abaikan */ }
+        // Cetak berurutan satu per satu; id baru dicatat sesudah
+        // cetak berhasil, supaya kegagalan (bridge belum jalan
+        // sesudah restart) dicoba lagi saat halaman dibuka lagi.
+        void (async () => {
+          for (const o of queue) {
+            const result = await printKitchenTicket(o, { expectedRole: 'kasir' })
+            if (result?.ok && result.method === 'bridge') {
+              printedSet.add(o.id)
+              try {
+                localStorage.setItem(
+                  'salira:printed-tickets',
+                  JSON.stringify([...printedSet].slice(-300)),
+                )
+              } catch { /* penyimpanan penuh: abaikan */ }
+            }
+          }
+        })()
       }
       return undefined
     }
