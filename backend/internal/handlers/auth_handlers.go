@@ -68,3 +68,26 @@ func (s *Server) Me(w http.ResponseWriter, r *http.Request) {
 		"id": u.ID, "username": u.Username, "role": u.Role,
 	})
 }
+
+// POST /api/auth/refresh — butuh login. Sesi geser: token yang masih
+// berlaku ditukar token baru 30 hari, jadi perangkat yang dipakai
+// tiap hari tidak pernah diminta login lagi. Tidak aktif 30 hari
+// berarti token habis dan wajib login ulang.
+func (s *Server) Refresh(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	var isActive int
+	err := s.DB.QueryRow("SELECT is_active FROM users WHERE id = ?", u.ID).Scan(&isActive)
+	if err != nil || isActive == 0 {
+		writeError(w, http.StatusUnauthorized, "akun sudah dinonaktifkan, hubungi admin")
+		return
+	}
+	token, err := auth.GenerateToken(s.JWTSecret, u.ID, u.Username, u.Role)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal membuat token")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"token": token,
+		"user":  map[string]any{"id": u.ID, "username": u.Username, "role": u.Role},
+	})
+}

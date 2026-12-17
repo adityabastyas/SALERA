@@ -2,7 +2,7 @@
 // Pelanggan tidak login, jadi tidak ada token di fungsi publik di atas.
 // Fungsi staf di bawah memakai token JWT dari login (POST /api/auth/login):
 // backend hanya punya role admin dan kasir, jadi layar dapur/kasir/admin
-// login dengan salah satu akun itu. Token berlaku 12 jam (lihat
+// login dengan salah satu akun itu. Token berlaku 30 hari dan diperpanjang otomatis (sesi geser) (lihat
 // internal/auth/auth.go) dan disimpan di localStorage supaya layar dapur
 // tetap login kalau halaman di-refresh. Tombol Keluar menghapusnya.
 
@@ -141,7 +141,31 @@ export async function loginStaff({ username, password }) {
   return auth
 }
 
+// Sesi geser: sekali sehari, token ditukar token baru 30 hari,
+// jadi tablet yang dipakai tiap hari tidak pernah diminta login.
+let refreshAttemptedAt = 0
+async function refreshSessionIfNeeded() {
+  const auth = loadStaffAuth()
+  if (!auth) return
+  const last = Number(localStorage.getItem('salira:staff:refreshed-at') || 0)
+  if (Date.now() - last < 24 * 60 * 60 * 1000) return
+  if (Date.now() - refreshAttemptedAt < 60 * 1000) return
+  refreshAttemptedAt = Date.now()
+  try {
+    const data = await request('/api/auth/refresh', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${auth.token}` },
+    })
+    saveStaffAuth({ token: data.token, user: data.user })
+    localStorage.setItem('salira:staff:refreshed-at', String(Date.now()))
+  } catch {
+    // Token habis/ditolak: biarkan panggilan berikutnya yang
+    // memunculkan login lagi lewat 401.
+  }
+}
+
 async function staffRequest(path, options = {}) {
+  void refreshSessionIfNeeded()
   const auth = loadStaffAuth()
   if (!auth) {
     throw new ApiError('Login dulu: sesi staf belum ada.', 401)

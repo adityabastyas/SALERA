@@ -1,0 +1,55 @@
+# Deploy gratis Salira ke Render (Blueprint)
+# File ini dibaca Render saat Blueprint dibuat dari repo GitHub.
+# Dua service, keduanya plan free:
+#   - salira-backend  : Go + SQLite (web service, tidur kalau 15 menit tidak ada traffic)
+#   - salira-frontend : React/Vite (static site, SPA rewrite supaya /kitchen,
+#                       /cashier, dan /admin bisa dibuka langsung)
+#
+# PENTING — data di plan free TIDAK awet:
+# SQLite (salira.db) tersimpan di filesystem sementara service gratis.
+# Setiap deploy ulang / restart service, database kembali ke data awal
+# (seed) dan semua perubahan lewat Admin (menu, meja, user, pengaturan)
+# hilang. Ini hanya untuk coba deploy online, bukan untuk operasional resto.
+# Untuk data yang awet, nanti pindah ke VPS atau Postgres berbayar.
+#
+# URL silang (frontend <-> backend) TIDAK bisa ditebak sebelum service
+# dibuat, jadi keduanya ditandai sync: false. Saat Blueprint dibuat,
+# Render akan meminta nilainya: isi dulu dengan placeholder
+# https://isi-nanti.onrender.com, deploy, lalu ganti dengan URL asli
+# dari Dashboard masing-masing service (Environment -> Save, service
+# akan deploy ulang otomatis). Lihat DEPLOY-RENDER.md.
+
+services:
+  # Backend Go: rootDir backend, go.mod ada di situ.
+  # PORT diisi otomatis oleh Render; main.go sudah membaca env PORT.
+  - type: web
+    name: salira-backend
+    runtime: go
+    region: singapore
+    plan: free
+    rootDir: backend
+    buildCommand: go build -o salira .
+    startCommand: ./salira
+    healthCheckPath: /api/health
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CUSTOMER_BASE_URL
+        sync: false
+
+  # Frontend React: npm install (bukan npm ci, karena package-lock.json
+  # tidak ikut di repo) lalu vite build ke dist/.
+  - type: web
+    name: salira-frontend
+    runtime: static
+    region: singapore
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_BASE_URL
+        sync: false

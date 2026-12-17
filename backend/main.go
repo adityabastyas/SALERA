@@ -141,6 +141,7 @@ func registerRoutes(mux *http.ServeMux, srv *handlers.Server) {
 
 	// Staf (admin + kasir): dapur, kasir, pengaturan.
 	mux.HandleFunc("GET /api/me", staff(srv.Me))
+	mux.HandleFunc("POST /api/auth/refresh", staff(srv.Refresh))
 	mux.HandleFunc("GET /api/orders", staff(srv.ListOrders))
 	mux.HandleFunc("GET /api/orders/{id}", staff(srv.GetOrder))
 	mux.HandleFunc("PATCH /api/orders/{id}/status", staff(srv.UpdateOrderStatus))
