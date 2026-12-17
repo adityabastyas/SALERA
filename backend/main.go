@@ -124,9 +124,6 @@ func registerRoutes(mux *http.ServeMux, srv *handlers.Server) {
 	adminOnly := func(h http.HandlerFunc) http.HandlerFunc {
 		return srv.RequireAuth([]string{"admin"}, h)
 	}
-	kasirOnly := func(h http.HandlerFunc) http.HandlerFunc {
-		return srv.RequireAuth([]string{"kasir"}, h)
-	}
 
 	// Publik: pelanggan tidak perlu login untuk lihat menu & pesan.
 	mux.HandleFunc("GET /api/health", srv.Health)
@@ -172,8 +169,8 @@ func registerRoutes(mux *http.ServeMux, srv *handlers.Server) {
 	mux.HandleFunc("DELETE /api/shop/products/{id}", adminOnly(srv.DeleteShopProduct))
 	mux.HandleFunc("POST /api/shop/sales", staff(srv.CreateShopSale))
 
-	// Kasir saja: pesanan manual dari buku.
-	mux.HandleFunc("POST /api/orders/manual", kasirOnly(srv.CreateManualOrder))
+	// Pesanan manual dari buku: kasir dan admin (pemilik, 17 Des).
+	mux.HandleFunc("POST /api/orders/manual", staff(srv.CreateManualOrder))
 
 	// Admin saja: kelola meja, menu, pengaturan, dan user.
 	mux.HandleFunc("POST /api/tables", adminOnly(srv.CreateTable))

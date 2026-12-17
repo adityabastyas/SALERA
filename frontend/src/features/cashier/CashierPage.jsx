@@ -518,7 +518,7 @@ export default function CashierPage() {
     [bills],
   )
 
-  const canManual = auth?.user?.role === 'kasir'
+  const canManual = auth?.user?.role === 'kasir' || auth?.user?.role === 'admin'
 
   const filteredMenu = useMemo(() => {
     const q = manualSearch.trim().toLowerCase()
