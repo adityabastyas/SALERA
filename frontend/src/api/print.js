@@ -322,7 +322,7 @@ function bridgeReceiptPayload(bill, payment, paymentTimeLabel, opts) {
 // tanpa bridge). Cetak manual selalu boleh.
 const seenAutoPrintJobs = new Set()
 
-async function tryBridgeThenBrowser(payload, browserFallback) {
+async function tryBridgeThenBrowser(payload, browserFallback, bridgeOnly = false) {
   if (!payload.manual) {
     if (seenAutoPrintJobs.has(payload.job_id)) {
       return { method: 'browser', ok: true, error: 'duplicate' }
@@ -337,6 +337,10 @@ async function tryBridgeThenBrowser(payload, browserFallback) {
   }
   if (result?.ok) return { method: 'bridge', ok: true }
   const error = result?.error || 'bridge gagal'
+  // Cetak otomatis di perangkat tanpa bridge (mis. laptop admin)
+  // tidak boleh membuka dialog cetak browser berulang-ulang:
+  // tiketnya tetap antri untuk tablet kasir yang punya bridge.
+  if (bridgeOnly) return { method: 'none', ok: false, error }
   try {
     await browserFallback()
   } catch {
@@ -351,7 +355,11 @@ async function tryBridgeThenBrowser(payload, browserFallback) {
 // opts: {manual?: bool} — manual=true untuk tombol "Cetak tiket".
 export function printKitchenTicket(order, opts = {}) {
   const payload = bridgeTicketPayload(order, opts)
-  return tryBridgeThenBrowser(payload, () => printKitchenTicketViaBrowser(order))
+  return tryBridgeThenBrowser(
+    payload,
+    () => printKitchenTicketViaBrowser(order),
+    Boolean(opts.bridgeOnly),
+  )
 }
 
 // Struk kasir: coba bridge dulu, fallback ke cetak browser.

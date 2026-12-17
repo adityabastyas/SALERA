@@ -413,7 +413,7 @@ export default function CashierPage() {
         // sesudah restart) dicoba lagi saat halaman dibuka lagi.
         void (async () => {
           for (const o of queue) {
-            const result = await printKitchenTicket(o, { expectedRole: 'kasir' })
+            const result = await printKitchenTicket(o, { expectedRole: 'kasir', bridgeOnly: true })
             if (result?.ok && result.method === 'bridge') {
               printedSet.add(o.id)
               try {
@@ -456,7 +456,7 @@ export default function CashierPage() {
             localStorage.setItem('salira:printed-tickets', JSON.stringify(printed.slice(-300)))
           }
         } catch { /* abaikan */ }
-        void printKitchenTicket(o, { expectedRole: 'kasir' })
+        void printKitchenTicket(o, { expectedRole: 'kasir', bridgeOnly: true })
       })
     }
     return undefined
