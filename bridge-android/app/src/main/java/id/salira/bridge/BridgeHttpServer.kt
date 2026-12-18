@@ -171,11 +171,16 @@ class BridgeHttpServer(
             return Triple(400, "Bad Request",
                 JSONObject().put("error", "invalid_payload").put("detail", "kind harus receipt atau ticket.").toString())
         }
-        // Aturan peran: struk hanya peran kasir, tiket hanya peran dapur.
-        // Peran bridge di APK adalah kebenaran; expected_role dari
-        // frontend harus cocok dengannya.
-        val allowedRole = if (payload.kind == "receipt") BridgeStore.ROLE_KASIR else BridgeStore.ROLE_DAPUR
-        if (store.role != allowedRole || payload.expectedRole != store.role) {
+        // Aturan peran: struk hanya peran kasir. Tiket boleh peran
+        // dapur maupun kasir, karena mode satu printer mencetak tiket
+        // pesanan di printer kasir (keputusan pemilik 2026-12-16).
+        // expected_role dari frontend harus cocok dengan peran bridge.
+        val roleAllowed = if (payload.kind == "receipt") {
+            store.role == BridgeStore.ROLE_KASIR
+        } else {
+            store.role == BridgeStore.ROLE_DAPUR || store.role == BridgeStore.ROLE_KASIR
+        }
+        if (!roleAllowed || payload.expectedRole != store.role) {
             return Triple(409, "Conflict",
                 JSONObject().put("error", "role_mismatch")
                     .put("expected_role", payload.expectedRole)

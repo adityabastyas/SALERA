@@ -21,10 +21,15 @@ object EscPos {
     // frontend tapi tidak ada di windows-1252 diganti padanannya.
     private fun sanitize(text: String): String =
         text.replace('—', '-').replace('–', '-').replace('’', '\'').replace('“', '"').replace('”', '"')
+            .replace('·', '-').replace('•', '-')
 
     fun encode(text: String): ByteArray {
         val out = ByteArrayOutputStream()
         for (ch in sanitize(text)) {
+            // HS-KH80UL terbukti 2026-12-16 mencetak byte 0xA5 sebagai
+            // Ñ (codepage bawaan CP437). Simbol yen dikirim sebagai
+            // 0x5C dengan charset internasional Jepang (ESC R 8).
+            if (ch == '¥') { out.write(0x5C); continue }
             val bytes = ch.toString().toByteArray(charset)
             // toByteArray dengan charset yang tidak memuat karakter akan
             // menghasilkan '?' lewat replacement bawaan encoder; pastikan
@@ -79,8 +84,10 @@ object EscPos {
 
     fun render(payload: PrintPayload): ByteArray {
         val b = Builder()
-        // ESC @ : reset printer.
+        // ESC @ : reset printer. ESC R 8: charset internasional
+        // Jepang supaya byte 0x5C tercetak sebagai simbol yen.
         b.raw(0x1B, 0x40)
+        b.raw(0x1B, 0x52, 8)
 
         // Judul di tengah, huruf besar ganda.
         b.align(1)

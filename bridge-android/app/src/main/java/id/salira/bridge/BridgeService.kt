@@ -28,8 +28,16 @@ class BridgeService : Service() {
         store = BridgeStore(this)
         printer = UsbPrinter(this)
         createChannel()
-        startForeground(NOTIFICATION_ID, buildNotification())
-        server = BridgeHttpServer(this, store, printer).also { it.start() }
+        try {
+            startForeground(NOTIFICATION_ID, buildNotification())
+            server = BridgeHttpServer(this, store, printer).also { it.start() }
+        } catch (e: Exception) {
+            // Jangan crash: catat penyebabnya supaya terlihat di UI/log.
+            BridgeLog.add("Bridge gagal mulai: ${e.javaClass.simpleName}: ${e.message}")
+            store.recordError(store.lastJobId, "bridge_start_failed: ${e.message}")
+            stopSelf()
+            return
+        }
         registerDetachReceiver()
     }
 

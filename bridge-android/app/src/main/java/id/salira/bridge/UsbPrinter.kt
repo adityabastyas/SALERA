@@ -103,17 +103,21 @@ class UsbPrinter(private val context: Context) {
         try {
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-            val pi = PendingIntent.getBroadcast(
-                context, 0, Intent(ACTION_USB_PERMISSION), flags,
-            )
+            // setPackage wajib: Android 14+ (targetSdk 34) menolak
+            // PendingIntent FLAG_MUTABLE dengan intent implisit, dan
+            // penolakan itu membuat popup izin USB tidak pernah muncul.
+            val intent = Intent(ACTION_USB_PERMISSION).setPackage(context.packageName)
+            val pi = PendingIntent.getBroadcast(context, 0, intent, flags)
             usbManager.requestPermission(device, pi)
             latch.await(15, TimeUnit.SECONDS)
-        } catch (_: Exception) {
-            // Diabaikan: hasil akhir ditentukan granted[0].
+        } catch (e: Exception) {
+            BridgeLog.add("Minta izin USB gagal: ${e.javaClass.simpleName}: ${e.message}")
         } finally {
             try { context.unregisterReceiver(receiver) } catch (_: Exception) { }
         }
-        return granted[0]
+        // Cadangan: izin bisa saja sudah tercatat sistem walau
+        // broadcast jawabannya tidak sampai ke receiver.
+        return granted[0] || hasPermission(device)
     }
 
     // Menulis seluruh byte ke printer dalam satu koneksi: buka,

@@ -91,7 +91,7 @@ PYEOF
 
 # 5) Ratakan + tandatangani dengan debug key (dibuat sekali, dipakai
 #    ulang kalau sudah ada).
-KEYSTORE="$BUILD_DIR/debug.keystore"
+KEYSTORE="${KEYSTORE:-$HOME/workspace/tools/salira-bridge-debug.keystore}"
 if [ ! -f "$KEYSTORE" ]; then
   "$JAVA_HOME/bin/keytool" -genkeypair -v \
     -keystore "$KEYSTORE" -alias androiddebugkey \
