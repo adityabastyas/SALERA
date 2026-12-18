@@ -56,6 +56,9 @@ async function request(path, options = {}) {
 export function getTables(all = false) {
   return request(all ? '/api/tables?all=1' : '/api/tables')
 }
+export function getAdminTables() {
+  return staffRequest('/api/admin/tables')
+}
 
 export function getCategories() {
   return request('/api/categories')
@@ -365,11 +368,18 @@ export function updatePrinterSettings(patch) {
 
 // URL gambar QR PNG satu meja (endpoint publik, tanpa token).
 export function tableQRUrl(tableId) {
-  return `${API_BASE_URL}/api/tables/${tableId}/qr`
+  const auth = loadStaffAuth()
+  return `${API_BASE_URL}/api/tables/${tableId}/qr${auth ? `?token=${encodeURIComponent(auth.token)}` : ''}`
 }
 
 // Tambah menu. variants: [{name, options:[{name, price_delta}]}].
 // stock -1 berarti tidak dilacak, 0 berarti habis.
+export function createCategory(name) {
+  return staffRequest('/api/categories', { method: 'POST', body: JSON.stringify({ name }) })
+}
+export function deleteCategory(id) {
+  return staffRequest(`/api/categories/${id}`, { method: 'DELETE' })
+}
 export function createMenu(menu) {
   return staffRequest('/api/menu', {
     method: 'POST',

@@ -20,7 +20,8 @@ object EscPos {
     // Sanitasi ringan sebelum encoding: karakter yang umum muncul dari
     // frontend tapi tidak ada di windows-1252 diganti padanannya.
     private fun sanitize(text: String): String =
-        text.replace('—', '-').replace('–', '-').replace('’', '\'').replace('“', '"').replace('”', '"')
+        text.filter { it >= ' ' && it != '\u007F' }
+            .replace('—', '-').replace('–', '-').replace('’', '\'').replace('“', '"').replace('”', '"')
             .replace('·', '-').replace('•', '-')
 
     fun encode(text: String): ByteArray {

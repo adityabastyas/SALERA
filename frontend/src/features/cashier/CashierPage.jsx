@@ -198,6 +198,7 @@ export default function CashierPage() {
   const [manualSearch, setManualSearch] = useState('')
   const [manualCategoryId, setManualCategoryId] = useState('all')
   const [manualLines, setManualLines] = useState([])
+  const [manualCartOpen, setManualCartOpen] = useState(false)
   const [sendToKitchen, setSendToKitchen] = useState(true)
   const [manualError, setManualError] = useState('')
   const [manualSuccess, setManualSuccess] = useState(null)
@@ -449,14 +450,16 @@ export default function CashierPage() {
       (settings?.ticket_print_mode || 'gabung') === 'gabung'
     ) {
       ticketFresh.forEach((o) => {
-        try {
-          const printed = JSON.parse(localStorage.getItem('salira:printed-tickets') || '[]')
-          if (!printed.includes(o.id)) {
-            printed.push(o.id)
-            localStorage.setItem('salira:printed-tickets', JSON.stringify(printed.slice(-300)))
-          }
-        } catch { /* abaikan */ }
-        void printKitchenTicket(o, { expectedRole: 'kasir', bridgeOnly: true })
+        void printKitchenTicket(o, { expectedRole: 'kasir', bridgeOnly: true }).then((result) => {
+          if (!result?.ok || result.method !== 'bridge') return
+          try {
+            const printed = JSON.parse(localStorage.getItem('salira:printed-tickets') || '[]')
+            if (!printed.includes(o.id)) {
+              printed.push(o.id)
+              localStorage.setItem('salira:printed-tickets', JSON.stringify(printed.slice(-300)))
+            }
+          } catch { /* abaikan */ }
+        })
       })
     }
     return undefined
@@ -1362,6 +1365,12 @@ export default function CashierPage() {
                   siap dibayar.
                 </p>
               )}
+              {tables.length === 0 && (
+                <p className="cashier-alert cashier-alert--warning" role="status">
+                  Belum ada meja. Buat meja dulu di Admin tab Meja, baru pesanan
+                  manual bisa dibuat.
+                </p>
+              )}
               <label className="cashier-field">
                 <span>Meja</span>
                 <select
@@ -1447,8 +1456,9 @@ export default function CashierPage() {
               )}
             </section>
 
-            <section className="cashier-card">
+            <section className={`cashier-card cashier-manual-cart${manualCartOpen ? ' cashier-manual-cart--open' : ''}`}>
               <h2>Item pesanan manual</h2>
+              <button type="button" className="cashier-manual-cart-close" onClick={() => setManualCartOpen(false)}>Tutup keranjang</button>
               {manualSuccess && (
                 <p className="cashier-alert cashier-alert--success" role="status">
                   Pesanan manual {manualSuccess.bill_code} terkirim (
@@ -1535,6 +1545,11 @@ export default function CashierPage() {
                 {creatingManual ? 'Menyimpan…' : 'Buat pesanan manual'}
               </button>
             </section>
+            {manualLines.length > 0 && !manualCartOpen && (
+              <button type="button" className="cashier-manual-cart-bar" onClick={() => setManualCartOpen(true)}>
+                Lihat keranjang · {manualLines.reduce((n, l) => n + l.qty, 0)} item · {formatYen(manualSubtotal)}
+              </button>
+            )}
           </div>
         )}
 

@@ -98,7 +98,7 @@ func (s *Server) ListBills(w http.ResponseWriter, r *http.Request) {
 func (s *Server) GetBillByCode(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("bill_code")
 	var tableID int64
-	err := s.DB.QueryRow("SELECT table_id FROM orders WHERE bill_code = ?", code).Scan(&tableID)
+	err := s.DB.QueryRow("SELECT table_id FROM orders WHERE bill_code = ? AND status IN ('baru','dimasak','siap')", code).Scan(&tableID)
 	if err == sql.ErrNoRows {
 		writeError(w, http.StatusNotFound, "kode tagihan tidak ditemukan")
 		return
@@ -223,9 +223,20 @@ func (s *Server) PayBill(w http.ResponseWriter, r *http.Request, tableID int64) 
 
 	// Semua order di meja itu jadi lunas, meja kembali kosong untuk pelanggan baru.
 	for _, o := range bill.Orders {
-		_, _ = tx.Exec("UPDATE orders SET status = 'lunas', paid_at = ? WHERE id = ?", now, o.ID)
+		res, err := tx.Exec("UPDATE orders SET status = 'lunas', paid_at = ? WHERE id = ? AND status IN ('baru','dimasak','siap')", now, o.ID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "gagal menyimpan pembayaran")
+			return
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			writeError(w, http.StatusConflict, "tagihan berubah, muat ulang lalu coba lagi")
+			return
+		}
 	}
-	_, _ = tx.Exec("UPDATE tables SET status = 'kosong', finished = 0 WHERE id = ?", tableID)
+	if _, err := tx.Exec("UPDATE tables SET status = 'kosong', finished = 0 WHERE id = ?", tableID); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal menyimpan pembayaran")
+		return
+	}
 	if err := tx.Commit(); err != nil {
 		writeError(w, http.StatusInternalServerError, "gagal menyimpan pembayaran")
 		return
@@ -246,7 +257,7 @@ func (s *Server) PayBill(w http.ResponseWriter, r *http.Request, tableID int64) 
 func (s *Server) PayByBillCode(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("bill_code")
 	var tableID int64
-	if err := s.DB.QueryRow("SELECT table_id FROM orders WHERE bill_code = ?", code).Scan(&tableID); err == sql.ErrNoRows {
+	if err := s.DB.QueryRow("SELECT table_id FROM orders WHERE bill_code = ? AND status IN ('baru','dimasak','siap')", code).Scan(&tableID); err == sql.ErrNoRows {
 		writeError(w, http.StatusNotFound, "kode tagihan tidak ditemukan")
 		return
 	} else if err != nil {

@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ApiError,
   changeOwnPassword,
   clearStaffAuth,
+  createCategory,
   createMenu,
+  deleteCategory,
   createShopCategory,
   createShopProduct,
   deleteShopProduct,
@@ -21,7 +23,7 @@ import {
   getCategories,
   getHistory,
   getSettings,
-  getTables,
+  getAdminTables,
   getUsers,
   loadStaffAuth,
   loginStaff,
@@ -95,6 +97,10 @@ export default function AdminPage() {
   const [shopCategories, setShopCategories] = useState([])
   const [shopForm, setShopForm] = useState({ id: null, category_id: '', name: '', price: '', stock: '-1', image_url: '', is_active: true })
   const [newShopCategory, setNewShopCategory] = useState('')
+  const [categoryPopup, setCategoryPopup] = useState(null) // 'menu' | 'toko' | null
+  const [newCategoryName, setNewCategoryName] = useState('')
+  const menuFormRef = useRef(null)
+  const shopFormRef = useRef(null)
   const [shopBusy, setShopBusy] = useState(false)
   const [tables, setTables] = useState([])
   const [categories, setCategories] = useState([])
@@ -204,7 +210,7 @@ export default function AdminPage() {
     setLoadError('')
     try {
       const [freshTables, freshCategories, freshMenu, freshSettings, freshUsers] =
-        await Promise.all([getTables(true), getCategories(), getAdminMenu(), getSettings(), getUsers()])
+        await Promise.all([getAdminTables(), getCategories(), getAdminMenu(), getSettings(), getUsers()])
       setTables(freshTables)
       setCategories(freshCategories)
       setMenu(freshMenu)
@@ -331,8 +337,8 @@ export default function AdminPage() {
   async function handleShopPhoto(file) {
     if (!file) return
     try {
-      const url = await uploadMenuPhoto(file)
-      setShopForm((prev) => ({ ...prev, image_url: url }))
+      const uploaded = await uploadMenuPhoto(file)
+      setShopForm((prev) => ({ ...prev, image_url: uploaded.image_url }))
     } catch (err) { showError(err) }
   }
 
@@ -479,7 +485,7 @@ export default function AdminPage() {
         setNotice('')
         try {
           await unlockTable(table.id)
-          setTables(await getTables(true))
+          setTables(await getAdminTables())
           setNotice(`Kunci ${table.name} dibuka; meja bisa menerima pesanan lagi.`)
         } catch (err) {
           showError(err)
@@ -501,7 +507,7 @@ export default function AdminPage() {
         setNotice('')
         try {
           await deleteTable(table.id)
-          setTables(await getTables(true))
+          setTables(await getAdminTables())
           setNotice(`${table.name} dihapus permanen.`)
         } catch (err) {
           showError(err)
@@ -522,7 +528,7 @@ export default function AdminPage() {
     setNotice('')
     try {
       await createTable({ number, name: tableName.trim() })
-      const freshTables = await getTables(true)
+      const freshTables = await getAdminTables()
       setTables(freshTables)
       setTableNumber('')
       setTableName('')
@@ -552,7 +558,7 @@ export default function AdminPage() {
     setNotice('')
     try {
       await updateTable(table.id, { name })
-      setTables(await getTables(true))
+      setTables(await getAdminTables())
       setEditingTableId(null)
       setNotice(`Nama meja diubah menjadi "${name}". Nomor meja dan QR-nya tidak berubah.`)
     } catch (err) {
@@ -584,7 +590,7 @@ export default function AdminPage() {
     setNotice('')
     try {
       await updateTable(table.id, { is_active: toActive })
-      setTables(await getTables(true))
+      setTables(await getAdminTables())
       setNotice(`${table.name} ${toActive ? 'diaktifkan lagi' : 'dinonaktifkan'}. ${toActive ? 'QR-nya bisa dipakai lagi.' : 'QR-nya tidak bisa dipakai sampai diaktifkan lagi.'}`)
     } catch (err) {
       showError(err)
@@ -655,12 +661,20 @@ export default function AdminPage() {
     setMenuPhotoRemoved(true)
   }
 
+  function scrollToForm(ref) {
+    requestAnimationFrame(() => {
+      ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      ref.current?.querySelector('input')?.focus({ preventScroll: true })
+    })
+  }
+
   function startAddMenu() {
     setMenuForm(emptyMenuForm(categories[0]?.id))
     setMenuPhotoFile(null)
     setMenuPhotoPreview('')
     setMenuPhotoRemoved(false)
     setMenuFormError('')
+    scrollToForm(menuFormRef)
   }
 
   function startEditMenu(item) {
@@ -683,6 +697,7 @@ export default function AdminPage() {
     setMenuPhotoPreview(photoForMenu(item) || '')
     setMenuPhotoRemoved(false)
     setMenuFormError('')
+    scrollToForm(menuFormRef)
   }
 
   function updateVariant(index, field, value) {
@@ -1271,7 +1286,7 @@ export default function AdminPage() {
 
         {tab === 'menu' && (
           <div className="admin-grid">
-            <section className="admin-card">
+            <section className="admin-card" ref={menuFormRef}>
               <h2>{menuForm?.id ? 'Ubah Menu' : 'Tambah Menu'}</h2>
               {!menuForm ? (
                 <>
@@ -1300,7 +1315,26 @@ export default function AdminPage() {
                       ))}
                     </select>
                   </label>
-                  <p className="admin-muted admin-small">Kategori baru belum bisa dibuat dari Admin ini; pakai 4 kategori yang ada.</p>
+                  <div className="admin-category-manager">
+                    <strong>Kategori menu</strong>
+                    <div className="admin-category-chips">
+                      {categories.map((c) => (
+                        <span key={c.id} className="admin-category-chip">
+                          {c.name}
+                          <button type="button" aria-label={`Hapus kategori ${c.name}`} onClick={() => setConfirmDialog({
+                            title: 'Hapus kategori?',
+                            message: `Kategori "${c.name}" dihapus permanen. Hanya bisa kalau tidak ada menu di dalamnya.`,
+                            confirmLabel: 'Hapus kategori', danger: true,
+                            run: async () => {
+                              try { await deleteCategory(c.id); setCategories(await getCategories()) }
+                              catch (err) { showError(err) }
+                            },
+                          })}>×</button>
+                        </span>
+                      ))}
+                    </div>
+                    <button type="button" onClick={() => { setNewCategoryName(''); setCategoryPopup('menu') }}>+ Tambah Kategori</button>
+                  </div>
                   <label className="admin-field">
                     <span>Deskripsi</span>
                     <input type="text" value={menuForm.description} onChange={(e) => setMenuForm({ ...menuForm, description: e.target.value })} />
@@ -1775,7 +1809,7 @@ export default function AdminPage() {
         )}
 
                 {tab === 'toko' && (
-          <section className="admin-card" aria-label="Produk supermarket kecil">
+          <section className="admin-card" aria-label="Produk supermarket kecil" ref={shopFormRef}>
             <h2>Produk Toko — Supermarket Kecil</h2>
             <p className="admin-muted admin-small">
               Katalog terpisah dari menu restoran, pelanggan meja tidak melihatnya.
@@ -1814,13 +1848,12 @@ export default function AdminPage() {
                 </button>
               )}
             </form>
-            <div className="admin-row-actions">
-              <input type="text" placeholder="Kategori toko baru" value={newShopCategory} onChange={(e) => setNewShopCategory(e.target.value)} />
-              <button type="button" onClick={async () => {
-                if (!newShopCategory.trim()) return
-                try { await createShopCategory(newShopCategory.trim()); setNewShopCategory(''); await loadShop() }
-                catch (err) { showError(err) }
-              }}>Tambah Kategori</button>
+            <div className="admin-category-manager">
+              <strong>Kategori toko</strong>
+              <div className="admin-category-chips">
+                {shopCategories.map((c) => <span key={c.id} className="admin-category-chip">{c.name}</span>)}
+              </div>
+              <button type="button" onClick={() => { setNewCategoryName(''); setCategoryPopup('toko') }}>+ Tambah Kategori Toko</button>
             </div>
             <ul className="admin-history-list">
               {shopProducts.map((p) => (
@@ -1830,12 +1863,15 @@ export default function AdminPage() {
                     <p className="admin-muted admin-small">{p.category} · Stok {p.stock === -1 ? 'tidak dilacak' : p.stock} · {p.is_active ? 'Aktif' : 'Nonaktif'}</p>
                   </div>
                   <div className="admin-row-actions">
-                    <button type="button" onClick={() => setShopForm({ id: p.id, category_id: String(p.category_id), name: p.name, price: String(p.price), stock: String(p.stock), image_url: p.image_url || '', is_active: p.is_active })}>Ubah</button>
-                    {p.is_active && (
-                      <button type="button" className="admin-button--danger" onClick={async () => {
+                    <button type="button" onClick={() => { setShopForm({ id: p.id, category_id: String(p.category_id), name: p.name, price: String(p.price), stock: String(p.stock), image_url: p.image_url || '', is_active: p.is_active }); scrollToForm(shopFormRef) }}>Ubah</button>
+                    <button type="button" className="admin-button--danger" onClick={() => setConfirmDialog({
+                      title: 'Hapus produk toko?',
+                      message: `Produk "${p.name}" dihapus. Kalau sudah pernah terjual, produk hanya dinonaktifkan supaya history tetap utuh.`,
+                      confirmLabel: 'Hapus produk', danger: true,
+                      run: async () => {
                         try { await deleteShopProduct(p.id); await loadShop() } catch (err) { showError(err) }
-                      }}>Nonaktifkan</button>
-                    )}
+                      },
+                    })}>Hapus</button>
                   </div>
                 </li>
               ))}
@@ -1954,6 +1990,26 @@ export default function AdminPage() {
           </section>
         )}
       </main>
+      {categoryPopup && (
+        <div className="admin-popup-backdrop" role="dialog" aria-modal="true">
+          <div className="admin-popup">
+            <h3>{categoryPopup === 'menu' ? 'Tambah Kategori Menu' : 'Tambah Kategori Toko'}</h3>
+            <label className="admin-field"><span>Nama kategori</span>
+              <input type="text" autoFocus value={newCategoryName} onChange={(e) => setNewCategoryName(e.target.value)} placeholder="Contoh: Minuman" />
+            </label>
+            <div className="admin-row-actions">
+              <button type="button" onClick={() => setCategoryPopup(null)}>Batal</button>
+              <button type="button" className="admin-login-button" disabled={!newCategoryName.trim()} onClick={async () => {
+                try {
+                  if (categoryPopup === 'menu') { await createCategory(newCategoryName.trim()); setCategories(await getCategories()) }
+                  else { await createShopCategory(newCategoryName.trim()); await loadShop() }
+                  setCategoryPopup(null)
+                } catch (err) { showError(err) }
+              }}>Simpan Kategori</button>
+            </div>
+          </div>
+        </div>
+      )}
       <ConfirmDialog
         open={!!confirmDialog}
         title={confirmDialog?.title || ''}

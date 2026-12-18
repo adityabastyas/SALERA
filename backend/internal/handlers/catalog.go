@@ -85,7 +85,6 @@ func (s *Server) ListTables(w http.ResponseWriter, r *http.Request) {
 		t.Finished = finished == 1
 		t.HasOrders = hasOrders == 1
 		t.HasUnpaid = hasUnpaid == 1
-		t.QRCode = s.customerURL(t.Number)
 		tables = append(tables, t)
 	}
 	writeJSON(w, http.StatusOK, tables)
@@ -654,4 +653,63 @@ func (s *Server) replaceVariants(menuID int64, variants any) {
 			_, _ = s.DB.Exec("INSERT INTO variant_options(variant_id, name, price_delta) VALUES(?, ?, ?)", vid, o.Name, o.PriceDelta)
 		}
 	}
+}
+
+// POST /api/categories — admin saja. Tambah kategori menu.
+func (s *Server) CreateCategory(w http.ResponseWriter, r *http.Request) {
+	var body struct{ Name string `json:"name"` }
+	if err := decodeJSON(r, &body); err != nil || body.Name == "" {
+		writeError(w, http.StatusBadRequest, "nama kategori wajib diisi")
+		return
+	}
+	var maxSort int
+	_ = s.DB.QueryRow("SELECT COALESCE(MAX(sort_order),0) FROM categories").Scan(&maxSort)
+	res, err := s.DB.Exec("INSERT INTO categories (name, sort_order) VALUES (?, ?)", body.Name, maxSort+1)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "kategori gagal dibuat, mungkin nama sudah ada")
+		return
+	}
+	id, _ := res.LastInsertId()
+	writeJSON(w, http.StatusCreated, map[string]any{"id": id, "name": body.Name, "sort_order": maxSort + 1})
+}
+
+// DELETE /api/categories/{id} — admin saja. Hanya kategori kosong.
+func (s *Server) DeleteCategory(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var count int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM menu_items WHERE category_id = ?", id).Scan(&count); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal memeriksa kategori")
+		return
+	}
+	if count > 0 {
+		writeError(w, http.StatusBadRequest, "kategori masih punya menu, pindahkan atau nonaktifkan menunya dulu")
+		return
+	}
+	if _, err := s.DB.Exec("DELETE FROM categories WHERE id = ?", id); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal menghapus kategori")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// GET /api/admin/tables — admin saja, termasuk qr_code rahasia.
+func (s *Server) ListAdminTables(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.DB.Query(`SELECT id, number, name, status, is_active, finished,
+		EXISTS(SELECT 1 FROM orders WHERE table_id = tables.id),
+		EXISTS(SELECT 1 FROM orders WHERE table_id = tables.id AND status IN ('baru','dimasak','siap'))
+		FROM tables ORDER BY number`)
+	if err != nil { writeError(w, http.StatusInternalServerError, "gagal membaca meja"); return }
+	defer rows.Close()
+	tables := []Table{}
+	for rows.Next() {
+		var t Table; var active, finished, hasOrders, hasUnpaid int
+		if err := rows.Scan(&t.ID, &t.Number, &t.Name, &t.Status, &active, &finished, &hasOrders, &hasUnpaid); err != nil {
+			writeError(w, http.StatusInternalServerError, "gagal membaca meja"); return
+		}
+		t.IsActive = active == 1; t.Finished = finished == 1
+		t.HasOrders = hasOrders == 1; t.HasUnpaid = hasUnpaid == 1
+		t.QRCode = s.customerURL(t.Number)
+		tables = append(tables, t)
+	}
+	writeJSON(w, http.StatusOK, tables)
 }

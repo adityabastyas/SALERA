@@ -232,7 +232,14 @@ func (s *Server) DeleteShopProduct(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "id produk tidak valid")
 		return
 	}
-	res, err := s.DB.Exec("UPDATE shop_products SET is_active = 0 WHERE id = ?", id)
+	var sold int
+	_ = s.DB.QueryRow("SELECT COUNT(*) FROM shop_sale_items WHERE product_id = ?", id).Scan(&sold)
+	var res sql.Result
+	if sold == 0 {
+		res, err = s.DB.Exec("DELETE FROM shop_products WHERE id = ?", id)
+	} else {
+		res, err = s.DB.Exec("UPDATE shop_products SET is_active = 0 WHERE id = ?", id)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "gagal menonaktifkan produk toko")
 		return

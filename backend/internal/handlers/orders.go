@@ -231,6 +231,8 @@ func (s *Server) createOrderOnce(body createOrderInput, source string, sendToKit
 	}
 	prepared := []preparedItem{}
 	subtotal := 0
+	qtyByMenu := map[int64]int{}
+	for _, item := range body.Items { qtyByMenu[item.MenuID] += item.Qty }
 	for _, item := range body.Items {
 		if item.Qty <= 0 {
 			return nil, fmt.Errorf("qty harus lebih dari 0")
@@ -256,7 +258,7 @@ func (s *Server) createOrderOnce(body createOrderInput, source string, sendToKit
 			if menu.Stock == 0 {
 				return nil, fmt.Errorf("stok %s habis", menu.Name)
 			}
-			if item.Qty > menu.Stock {
+			if qtyByMenu[item.MenuID] > menu.Stock {
 				return nil, fmt.Errorf("stok %s hanya sisa %d", menu.Name, menu.Stock)
 			}
 		}
@@ -329,10 +331,14 @@ func (s *Server) createOrderOnce(body createOrderInput, source string, sendToKit
 			orderID, p.input.MenuID, p.name, p.unitPrice, p.input.Qty, string(variantsJSON), p.input.Note, p.subtotal); err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(
-			"UPDATE menu_items SET stock = stock - ? WHERE id = ? AND stock >= 0",
-			p.input.Qty, p.input.MenuID); err != nil {
+		res, err := tx.Exec(
+			"UPDATE menu_items SET stock = stock - ? WHERE id = ? AND (stock = -1 OR stock >= ?)",
+			p.input.Qty, p.input.MenuID, p.input.Qty)
+		if err != nil {
 			return nil, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return nil, fmt.Errorf("stok %s tidak cukup", p.name)
 		}
 	}
 
