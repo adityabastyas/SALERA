@@ -332,7 +332,7 @@ func (s *Server) createOrderOnce(body createOrderInput, source string, sendToKit
 			return nil, err
 		}
 		res, err := tx.Exec(
-			"UPDATE menu_items SET stock = stock - ? WHERE id = ? AND (stock = -1 OR stock >= ?)",
+			"UPDATE menu_items SET stock = CASE WHEN stock < 0 THEN stock ELSE stock - ? END WHERE id = ? AND (stock < 0 OR stock >= ?)",
 			p.input.Qty, p.input.MenuID, p.input.Qty)
 		if err != nil {
 			return nil, err
