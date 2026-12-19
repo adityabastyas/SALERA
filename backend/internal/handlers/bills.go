@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"strings"
 	"database/sql"
 	"fmt"
 	"net/http"
@@ -338,6 +339,7 @@ func (s *Server) History(w http.ResponseWriter, r *http.Request) {
 			shopArgs = append(shopArgs, q.Get("to"))
 		}
 	}
+	shopWhereH := strings.ReplaceAll(shopWhere, "s.created_at", "h.created_at")
 	query := `SELECT * FROM (
 		SELECT p.id AS pid, o.bill_code AS code, t.number AS tbl, p.subtotal, p.tax_amount,
 			p.tax_percent_used, p.total, p.amount_paid, p.change_amount, p.method,
@@ -351,7 +353,13 @@ func (s *Server) History(w http.ResponseWriter, r *http.Request) {
 			s.amount_paid, s.change_amount, 'tunai', u.username, '', s.created_at, 'toko'
 		FROM shop_sales s
 		LEFT JOIN users u ON u.id = s.cashier_id` + shopWhere + `
+		UNION ALL
+		SELECT -1000000 - h.id, h.code, 0, h.total, 0, 0, h.total,
+			h.amount_paid, h.change_amount, 'tunai', u.username, '', h.created_at, 'tabehodai'
+		FROM tabehodai_sales h
+		LEFT JOIN users u ON u.id = h.cashier_id` + shopWhereH + `
 	)`
+	args = append(args, shopArgs...)
 	args = append(args, shopArgs...)
 	// Batas sederhana supaya history tidak mengirim ribuan baris sekaligus.
 	limit := queryInt(r, "limit", 100)

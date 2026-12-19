@@ -401,3 +401,30 @@ export function printShopReceipt(sale, paymentTimeLabel, opts = {}) {
   }
   return printReceipt(bill, payment, paymentTimeLabel, opts)
 }
+
+// Struk tabehodai: tanpa meja, tanpa Tax, jam mulai dan jam selesai
+// 90 menit kemudian tertulis besar di item struk.
+export function printTabehodaiReceipt(sale, paymentTimeLabel, opts = {}) {
+  const fmt = (iso) => new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+  const bill = {
+    table_number: 0,
+    bill_code: sale.code,
+    subtotal: sale.total,
+    tax_label: 'Tax',
+    tax_percent: 0,
+    tax_enabled: false,
+    tax_amount: 0,
+    total: sale.total,
+    orders: [{ items: [
+      { name: `TABEHODAI 90 MENIT x ${sale.people} orang`, qty: sale.people, price_snapshot: sale.price_per_person, subtotal: sale.total, note: `Mulai ${fmt(sale.started_at)} - Selesai ${fmt(sale.ends_at)}` },
+    ] }],
+  }
+  const payment = {
+    payment_id: `tabehodai-${sale.id}`,
+    total: sale.total,
+    tax_amount: 0,
+    amount_paid: sale.amount_paid,
+    change: sale.change,
+  }
+  return printReceipt(bill, payment, paymentTimeLabel, opts)
+}

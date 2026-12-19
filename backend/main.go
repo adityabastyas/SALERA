@@ -38,6 +38,9 @@ var tablesFinishedSQL string
 //go:embed migrations/005_shop.sql
 var shopSQL string
 
+//go:embed migrations/006_tabehodai.sql
+var tabehodaiSQL string
+
 func main() {
 	loadEnvFile(".env") // file .env opsional; kalau tidak ada, pakai environment biasa
 
@@ -70,6 +73,10 @@ func main() {
 	}
 	if err := db.Migrate(conn, shopSQL); err != nil {
 		logger.Error("gagal migrasi toko", "error", err)
+		os.Exit(1)
+	}
+	if err := db.Migrate(conn, tabehodaiSQL); err != nil {
+		logger.Error("gagal migrasi tabehodai", "error", err)
 		os.Exit(1)
 	}
 	if err := db.Seed(conn); err != nil {
@@ -171,6 +178,8 @@ func registerRoutes(mux *http.ServeMux, srv *handlers.Server) {
 	mux.HandleFunc("PUT /api/shop/products/{id}", adminOnly(srv.UpdateShopProduct))
 	mux.HandleFunc("DELETE /api/shop/products/{id}", adminOnly(srv.DeleteShopProduct))
 	mux.HandleFunc("POST /api/shop/sales", staff(srv.CreateShopSale))
+	mux.HandleFunc("POST /api/tabehodai", staff(srv.CreateTabehodai))
+	mux.HandleFunc("GET /api/tabehodai/active", staff(srv.ListActiveTabehodai))
 
 	// Pesanan manual dari buku: kasir dan admin (pemilik, 17 Des).
 	mux.HandleFunc("POST /api/orders/manual", staff(srv.CreateManualOrder))

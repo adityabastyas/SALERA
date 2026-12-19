@@ -508,3 +508,13 @@ export function createShopSale(items, amountPaid) {
     body: JSON.stringify({ items, amount_paid: amountPaid }),
   })
 }
+
+export function createTabehodai(people, amountPaid) {
+  return staffRequest('/api/tabehodai', {
+    method: 'POST',
+    body: JSON.stringify({ people, amount_paid: amountPaid }),
+  })
+}
+export function getActiveTabehodai() {
+  return staffRequest('/api/tabehodai/active')
+}

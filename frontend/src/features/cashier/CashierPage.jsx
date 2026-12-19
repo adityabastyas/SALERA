@@ -7,6 +7,8 @@ import {
   clearStaffAuth,
   createManualOrder,
   createShopSale,
+  createTabehodai,
+  getActiveTabehodai,
   getShopCategories,
   getShopProducts,
   formatYen,
@@ -26,7 +28,7 @@ import {
   updatePrinterSettings,
 } from '../../api/client.js'
 import { playOrderSound, unlockSound } from '../../api/sound.js'
-import { printKitchenTicket, printReceipt, printShopReceipt } from '../../api/print.js'
+import { printKitchenTicket, printReceipt, printShopReceipt, printTabehodaiReceipt } from '../../api/print.js'
 import { getBridgeStatus } from '../../api/bridge.js'
 import { photoForMenu } from '../../api/menuPhotos.js'
 import './CashierPage.css'
@@ -96,6 +98,11 @@ export default function CashierPage() {
   const [loginError, setLoginError] = useState('')
 
   const [tab, setTab] = useState('bills')
+  const [hodaiPeople, setHodaiPeople] = useState(1)
+  const [hodaiPaid, setHodaiPaid] = useState('')
+  const [hodaiActive, setHodaiActive] = useState([])
+  const [hodaiMsg, setHodaiMsg] = useState('')
+  const [hodaiBusy, setHodaiBusy] = useState(false)
   // Supermarket kecil: produk tanpa barcode, kasir mengetuk tombol.
   const [shopProducts, setShopProducts] = useState([])
   const [shopCategories, setShopCategories] = useState([])
@@ -996,6 +1003,15 @@ export default function CashierPage() {
           <button
             type="button"
             role="tab"
+            aria-selected={tab === 'tabehodai'}
+            className={tab === 'tabehodai' ? 'cashier-tab cashier-tab--active' : 'cashier-tab'}
+            onClick={() => { setTab('tabehodai'); getActiveTabehodai().then(setHodaiActive).catch(() => {}) }}
+          >
+            Tabehodai
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={tab === 'history'}
             className={tab === 'history' ? 'cashier-tab cashier-tab--active' : 'cashier-tab'}
             onClick={() => setTab('history')}
@@ -1553,6 +1569,54 @@ export default function CashierPage() {
           </div>
         )}
 
+
+        {tab === 'tabehodai' && (
+          <section className="cashier-card" aria-label="Tabehodai">
+            <h2>Tabehodai — ¥2.000 / orang / 90 menit</h2>
+            <p className="cashier-muted">Tanpa meja, tanpa Tax. Bayar di awal, struk menunjukkan jam mulai dan jam selesai.</p>
+            <div className="cashier-cart-actions" style={{ fontSize: 20 }}>
+              <button type="button" onClick={() => setHodaiPeople(Math.max(1, hodaiPeople - 1))}>−</button>
+              <strong>{hodaiPeople} orang</strong>
+              <button type="button" onClick={() => setHodaiPeople(Math.min(100, hodaiPeople + 1))}>+</button>
+            </div>
+            <p>Total <strong>{formatYen(hodaiPeople * 2000)}</strong></p>
+            <label className="cashier-field">
+              <span>Uang dibayar (yen)</span>
+              <input type="number" inputMode="numeric" value={hodaiPaid} onChange={(e) => setHodaiPaid(e.target.value)} placeholder={String(hodaiPeople * 2000)} />
+            </label>
+            {hodaiPaid !== '' && Number(hodaiPaid) >= hodaiPeople * 2000 && (
+              <p>Kembalian <strong>{formatYen(Number(hodaiPaid) - hodaiPeople * 2000)}</strong></p>
+            )}
+            {hodaiPaid !== '' && Number(hodaiPaid) < hodaiPeople * 2000 && (
+              <p className="cashier-alert cashier-alert--warning">Uang kurang {formatYen(hodaiPeople * 2000 - Number(hodaiPaid))}</p>
+            )}
+            {hodaiMsg && <p className="cashier-alert cashier-alert--success" role="status">{hodaiMsg}</p>}
+            <button type="button" className="cashier-pay-button" disabled={hodaiBusy}
+              onClick={async () => {
+                setHodaiBusy(true); setHodaiMsg('')
+                try {
+                  const sale = await createTabehodai(hodaiPeople, Number(hodaiPaid || hodaiPeople * 2000))
+                  const fmt = (iso) => new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+                  setHodaiMsg(`${sale.code}: ${sale.people} orang, mulai ${fmt(sale.started_at)}, selesai ${fmt(sale.ends_at)}. Kembalian ${formatYen(sale.change)}.`)
+                  void printTabehodaiReceipt(sale, new Date().toLocaleString('id-ID'), { kickDrawer: true })
+                  setHodaiPaid(''); setHodaiPeople(1)
+                  getActiveTabehodai().then(setHodaiActive).catch(() => {})
+                } catch (err) { setHodaiMsg(err.message) } finally { setHodaiBusy(false) }
+              }}>
+              {hodaiBusy ? 'Menyimpan…' : 'Daftar & Bayar Tabehodai'}
+            </button>
+            <h3>Sedang berjalan</h3>
+            {hodaiActive.length === 0 ? <p className="cashier-muted">Tidak ada tabehodai berjalan.</p> : (
+              <ul className="cashier-cart-list">
+                {hodaiActive.map((s) => {
+                  const sisa = Math.max(0, Math.round((new Date(s.ends_at) - Date.now()) / 60000))
+                  return <li key={s.id} className="cashier-cart-line"><span>{s.code} · {s.people} orang</span><strong>selesai {new Date(s.ends_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} (sisa {sisa} menit)</strong></li>
+                })}
+              </ul>
+            )}
+          </section>
+        )}
+
         {tab === 'toko' && (
           <section className="cashier-card" aria-label="Supermarket kecil">
             <h2>Toko — Supermarket Kecil</h2>
@@ -1714,7 +1778,7 @@ export default function CashierPage() {
                 <li key={row.payment_id} className="cashier-history-row">
                   <div className="cashier-history-head">
                     <strong>{row.bill_code}</strong>
-                    <span>{row.source === 'toko' ? 'Toko' : `Meja ${row.table_number}`}</span>
+                    <span>{row.source === 'toko' ? 'Toko' : row.source === 'tabehodai' ? 'Tabehodai' : `Meja ${row.table_number}`}</span>
                     <span>{formatYen(row.total)}</span>
                   </div>
                   <span className="cashier-muted cashier-small">
