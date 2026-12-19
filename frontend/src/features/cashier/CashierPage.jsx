@@ -1623,11 +1623,18 @@ export default function CashierPage() {
             <h3>Tambahan Barang Toko</h3>
             <div className="shop-grid">
               {shopProducts.map((p) => (
-                <button key={p.id} type="button" className="shop-product" disabled={p.stock === 0}
-                  onClick={() => setHodaiCart((prev) => ({ ...prev, [p.id]: (prev[p.id] || 0) + 1 }))}>
+                <div key={p.id} className="shop-product">
+                  {p.image_url ? <img src={p.image_url} alt="" className="shop-product-img" /> : <span className="shop-product-placeholder">{p.name.charAt(0)}</span>}
                   <strong>{p.name}</strong>
-                  <span>{formatYen(p.price)}{hodaiCart[p.id] ? ` · dipilih ${hodaiCart[p.id]}` : ''}</span>
-                </button>
+                  <span>{formatYen(p.price)}</span>
+                  <div className="cashier-cart-actions" style={{ fontSize: 18 }}>
+                    <button type="button" aria-label={`Kurangi ${p.name}`} disabled={!hodaiCart[p.id]}
+                      onClick={() => setHodaiCart((prev) => ({ ...prev, [p.id]: Math.max(0, (prev[p.id] || 0) - 1) }))}>−</button>
+                    <strong>{hodaiCart[p.id] || 0}</strong>
+                    <button type="button" aria-label={`Tambah ${p.name}`} disabled={p.stock === 0}
+                      onClick={() => setHodaiCart((prev) => ({ ...prev, [p.id]: (prev[p.id] || 0) + 1 }))}>+</button>
+                  </div>
+                </div>
               ))}
             </div>
             {extrasLines.length > 0 && (
@@ -1702,7 +1709,7 @@ export default function CashierPage() {
                 .filter((p) => shopCategory === 'all' || p.category_id === shopCategory)
                 .map((p) => (
                   <button key={p.id} type="button" className="shop-product" disabled={p.stock === 0} onClick={() => shopAdd(p)}>
-                    {p.image_url && <img src={p.image_url} alt="" className="shop-product-img" />}
+                    {p.image_url ? <img src={p.image_url} alt="" className="shop-product-img" /> : <span className="shop-product-placeholder">{p.name.charAt(0)}</span>}
                     <strong>{p.name}</strong>
                     <span>{formatYen(p.price)}</span>
                     <span className="cashier-muted cashier-small">{stockLabel(p)}{shopCart[p.id] ? ` · di keranjang ${shopCart[p.id]}` : ''}</span>

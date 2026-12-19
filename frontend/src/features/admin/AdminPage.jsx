@@ -102,6 +102,8 @@ export default function AdminPage() {
   const [newCategoryName, setNewCategoryName] = useState('')
   const menuFormRef = useRef(null)
   const shopFormRef = useRef(null)
+  const shopPhotoInputRef = useRef(null)
+  const [shopPopup, setShopPopup] = useState('')
   const [shopBusy, setShopBusy] = useState(false)
   const [tables, setTables] = useState([])
   const [categories, setCategories] = useState([])
@@ -331,7 +333,8 @@ export default function AdminPage() {
       }
       if (shopForm.id) await updateShopProduct(shopForm.id, payload)
       else await createShopProduct(payload)
-      setNotice('Produk toko disimpan.')
+      setNotice('Produk toko disimpan.'); setShopPopup('Produk toko disimpan.')
+      if (shopPhotoInputRef.current) shopPhotoInputRef.current.value = ''
       setShopForm({ id: null, category_id: shopForm.category_id, name: '', price: '', stock: '-1', image_url: '', is_active: true })
       await loadShop()
     } catch (err) { showError(err) } finally { setShopBusy(false) }
@@ -1177,6 +1180,15 @@ export default function AdminPage() {
           </button>
         </div>
 
+        {shopPopup && (
+          <div style={{ position: 'fixed', inset: 0, zIndex: 120, background: 'rgba(0,0,0,.45)', display: 'grid', placeItems: 'center', padding: 20 }} role="dialog" aria-modal="true">
+            <div style={{ background: '#fff', color: '#3d2314', borderRadius: 20, padding: 28, maxWidth: 380, textAlign: 'center', boxShadow: '0 20px 50px rgba(0,0,0,.35)' }}>
+              <strong style={{ fontSize: 22 }}>{shopPopup}</strong>
+              <p>Formulir sudah dikosongkan, siap produk berikutnya.</p>
+              <button type="button" onClick={() => setShopPopup('')} style={{ background: '#8b1e24', color: '#fff', border: 'none', borderRadius: 999, padding: '10px 28px', fontWeight: 800, cursor: 'pointer' }}>OK</button>
+            </div>
+          </div>
+        )}
         {notice && (
           <p className="admin-alert admin-alert--success" role="status">
             {notice}
@@ -1857,9 +1869,9 @@ export default function AdminPage() {
                 <input type="number" min="-1" inputMode="numeric" value={shopForm.stock} onChange={(e) => setShopForm({ ...shopForm, stock: e.target.value })} />
               </label>
               <label className="admin-field"><span>Foto produk (opsional)</span>
-                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => handleShopPhoto(e.target.files?.[0])} />
+                <input ref={shopPhotoInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => handleShopPhoto(e.target.files?.[0])} />
               </label>
-              {shopForm.image_url && <p className="admin-muted admin-small">Foto: {shopForm.image_url}</p>}
+              {shopForm.image_url && (<div><img src={shopForm.image_url} alt="Foto produk" style={{ width: 120, height: 90, objectFit: 'cover', borderRadius: 12 }} /><p className="admin-muted admin-small">Foto terpasang. Simpan untuk memakai foto ini.</p></div>)}
               <label className="admin-check">
                 <input type="checkbox" checked={shopForm.is_active} onChange={(e) => setShopForm({ ...shopForm, is_active: e.target.checked })} />
                 Produk aktif (tampil di kasir)
