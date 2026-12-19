@@ -435,7 +435,23 @@ func (s *Server) DeleteHistoryItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "id history tidak valid")
 		return
 	}
-	res, err := s.DB.Exec("DELETE FROM payments WHERE id = ?", id)
+	// payment_id negatif = penjualan toko (-id) atau tabehodai
+	// (-1000000-id), sesuai query History. Hapus dari tabel asalnya.
+	query := "DELETE FROM payments WHERE id = ?"
+	target := id
+	if id <= -1000000 {
+		query = "DELETE FROM tabehodai_sales WHERE id = ?"
+		target = -1000000 - id
+	} else if id < 0 {
+		query = "DELETE FROM shop_sale_items WHERE sale_id = ?"
+		if _, err := s.DB.Exec(query, -id); err != nil {
+			writeError(w, http.StatusInternalServerError, "gagal menghapus history")
+			return
+		}
+		query = "DELETE FROM shop_sales WHERE id = ?"
+		target = -id
+	}
+	res, err := s.DB.Exec(query, target)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "gagal menghapus history")
 		return

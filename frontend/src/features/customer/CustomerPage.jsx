@@ -102,7 +102,12 @@ export default function CustomerPage() {
 
   const [checkingOut, setCheckingOut] = useState(false)
   const [maintenance, setMaintenance] = useState(false)
-  useEffect(() => { getPublicSettings().then((s) => setMaintenance(Boolean(s.maintenance_mode))).catch(() => {}) }, [])
+  useEffect(() => {
+    const cek = () => getPublicSettings().then((s) => setMaintenance(Boolean(s.maintenance_mode))).catch(() => {})
+    cek()
+    const t = window.setInterval(cek, 15000)
+    return () => window.clearInterval(t)
+  }, [])
   const [checkoutError, setCheckoutError] = useState('')
   const [lastSuccess, setLastSuccess] = useState(null)
   // Selesai & Bayar di Kasir: popup konfirmasi + pesan terima kasih
@@ -544,7 +549,7 @@ export default function CustomerPage() {
             disabled={checkingOut || maintenance}
             onClick={checkout}
           >
-            {checkingOut ? 'Mengirim pesanan…' : `Checkout · ${cartCount} item`}
+            {maintenance ? 'Belum bisa memesan' : checkingOut ? 'Mengirim pesanan…' : `Checkout · ${cartCount} item`}
           </button>
         </>
       )}
@@ -737,7 +742,7 @@ export default function CustomerPage() {
       </header>
 
       {maintenance && (
-        <div style={{ position: 'fixed', left: 12, right: 12, bottom: 12, zIndex: 90, background: '#8b1e24', color: '#fff', textAlign: 'center', padding: '14px 16px', borderRadius: 16, boxShadow: '0 10px 30px rgba(0,0,0,.35)' }} role="status">
+        <div style={{ position: 'fixed', left: 12, right: 12, bottom: 12, zIndex: 25, background: '#8b1e24', color: '#fff', textAlign: 'center', padding: '14px 16px', borderRadius: 16, boxShadow: '0 10px 30px rgba(0,0,0,.35)' }} role="status">
           <strong style={{ fontSize: 22 }}>準備中です</strong>
           <div style={{ fontSize: 13 }}>Aplikasi masih dalam perbaikan. Menu dan harga masih contoh, belum bisa memesan.</div>
         </div>
