@@ -178,6 +178,7 @@ func registerRoutes(mux *http.ServeMux, srv *handlers.Server) {
 	mux.HandleFunc("PUT /api/shop/products/{id}", adminOnly(srv.UpdateShopProduct))
 	mux.HandleFunc("DELETE /api/shop/products/{id}", adminOnly(srv.DeleteShopProduct))
 	mux.HandleFunc("POST /api/shop/sales", staff(srv.CreateShopSale))
+	mux.HandleFunc("POST /api/shop/quick-product", staff(srv.QuickCreateShopProduct))
 	mux.HandleFunc("POST /api/tabehodai", staff(srv.CreateTabehodai))
 	mux.HandleFunc("GET /api/tabehodai/active", staff(srv.ListActiveTabehodai))
 

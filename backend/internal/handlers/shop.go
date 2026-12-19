@@ -384,3 +384,49 @@ func boolInt(b bool) int {
 	}
 	return 0
 }
+
+// POST /api/shop/quick-product — staf. Produk baru yang baru datang:
+// kasir ketik nama + harga, produk langsung terdaftar (kategori
+// "Produk Baru", stok tidak dilacak) dan bisa dijual sekarang juga.
+// Nama yang sama memakai produk yang sudah ada, harga diperbarui.
+func (s *Server) QuickCreateShopProduct(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name  string `json:"name"`
+		Price int    `json:"price"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	if name == "" || body.Price < 0 {
+		writeError(w, http.StatusBadRequest, "nama dan harga produk wajib diisi")
+		return
+	}
+	var existingID int64
+	err := s.DB.QueryRow("SELECT id FROM shop_products WHERE lower(name) = lower(?)", name).Scan(&existingID)
+	if err == nil {
+		_, _ = s.DB.Exec("UPDATE shop_products SET price = ?, is_active = 1 WHERE id = ?", body.Price, existingID)
+		writeJSON(w, http.StatusOK, map[string]any{"id": existingID, "name": name, "price": body.Price, "stock": -1, "is_active": true})
+		return
+	}
+	var catID int64
+	err = s.DB.QueryRow("SELECT id FROM shop_categories WHERE name = 'Produk Baru'").Scan(&catID)
+	if err != nil {
+		res, cerr := s.DB.Exec("INSERT INTO shop_categories(name, sort_order) VALUES('Produk Baru', (SELECT COALESCE(MAX(sort_order),0)+1 FROM shop_categories))")
+		if cerr != nil {
+			writeError(w, http.StatusInternalServerError, "gagal membuat kategori produk baru")
+			return
+		}
+		catID, _ = res.LastInsertId()
+	}
+	res, err := s.DB.Exec(
+		"INSERT INTO shop_products(category_id, name, price, stock, is_active, created_at) VALUES(?, ?, ?, -1, 1, ?)",
+		catID, name, body.Price, nowStr())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal menyimpan produk baru")
+		return
+	}
+	id, _ := res.LastInsertId()
+	writeJSON(w, http.StatusCreated, map[string]any{"id": id, "category_id": catID, "name": name, "price": body.Price, "stock": -1, "is_active": true})
+}

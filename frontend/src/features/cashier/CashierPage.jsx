@@ -8,6 +8,7 @@ import {
   createManualOrder,
   createShopSale,
   createTabehodai,
+  quickCreateShopProduct,
   getActiveTabehodai,
   getShopCategories,
   getShopProducts,
@@ -112,6 +113,9 @@ export default function CashierPage() {
   const [shopBusy, setShopBusy] = useState(false)
   const [shopMessage, setShopMessage] = useState('')
   const [shopError, setShopError] = useState('')
+  const [quickName, setQuickName] = useState('')
+  const [quickPrice, setQuickPrice] = useState('')
+  const [quickQty, setQuickQty] = useState(1)
   const [bills, setBills] = useState([])
   const [billsReady, setBillsReady] = useState(false)
   const [settings, setSettings] = useState(null)
@@ -1643,6 +1647,42 @@ export default function CashierPage() {
                 ))}
             </div>
             {shopProducts.length === 0 && <p className="cashier-muted">Belum ada produk toko aktif.</p>}
+            <h3>Produk Baru</h3>
+            <p className="cashier-muted cashier-small">Barang baru datang dan belum terdaftar? Ketik nama dan harga, langsung masuk keranjang dan terdaftar jadi produk toko.</p>
+            <label className="cashier-field">
+              <span>Nama barang</span>
+              <input type="text" list="salira-shop-names" value={quickName} onChange={(e) => {
+                setQuickName(e.target.value)
+                const found = shopProducts.find((p) => p.name.toLowerCase() === e.target.value.toLowerCase())
+                if (found) setQuickPrice(String(found.price))
+              }} placeholder="Ketik nama, saran muncul sendiri" />
+              <datalist id="salira-shop-names">
+                {shopProducts.map((p) => <option key={p.id} value={p.name} />)}
+              </datalist>
+            </label>
+            <label className="cashier-field">
+              <span>Harga (yen)</span>
+              <input type="number" inputMode="numeric" value={quickPrice} onChange={(e) => setQuickPrice(e.target.value)} placeholder="Contoh: 500" />
+            </label>
+            <div className="cashier-cart-actions">
+              <button type="button" onClick={() => setQuickQty(Math.max(1, quickQty - 1))}>−</button>
+              <strong>{quickQty} pcs</strong>
+              <button type="button" onClick={() => setQuickQty(quickQty + 1)}>+</button>
+            </div>
+            <button type="button" disabled={!quickName.trim() || quickPrice === ''}
+              onClick={async () => {
+                try {
+                  const product = await quickCreateShopProduct(quickName.trim(), Number(quickPrice))
+                  setShopProducts((prev) => {
+                    const rest = prev.filter((p) => p.id !== product.id)
+                    return [...rest, { ...product, category_id: product.category_id ?? 'baru', image_url: '' }]
+                  })
+                  setShopCart((prev) => ({ ...prev, [product.id]: (prev[product.id] || 0) + quickQty }))
+                  setQuickName(''); setQuickPrice(''); setQuickQty(1)
+                } catch (err) { setShopError(err.message) }
+              }}>
+              Masukkan ke Keranjang
+            </button>
             <h3>Keranjang</h3>
             {shopLines.length === 0 && <p className="cashier-muted">Keranjang kosong.</p>}
             <ul className="cashier-history-list">

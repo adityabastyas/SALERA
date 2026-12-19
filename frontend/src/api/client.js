@@ -518,3 +518,10 @@ export function createTabehodai(people, amountPaid) {
 export function getActiveTabehodai() {
   return staffRequest('/api/tabehodai/active')
 }
+
+export function quickCreateShopProduct(name, price) {
+  return staffRequest('/api/shop/quick-product', {
+    method: 'POST',
+    body: JSON.stringify({ name, price }),
+  })
+}
