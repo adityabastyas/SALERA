@@ -104,6 +104,7 @@ export default function AdminPage() {
   const shopFormRef = useRef(null)
   const shopPhotoInputRef = useRef(null)
   const [shopPopup, setShopPopup] = useState('')
+  const [shopPhotoKey, setShopPhotoKey] = useState(0)
   const [shopBusy, setShopBusy] = useState(false)
   const [tables, setTables] = useState([])
   const [categories, setCategories] = useState([])
@@ -335,6 +336,7 @@ export default function AdminPage() {
       else await createShopProduct(payload)
       setNotice('Produk toko disimpan.'); setShopPopup('Produk toko disimpan.')
       if (shopPhotoInputRef.current) shopPhotoInputRef.current.value = ''
+      setShopPhotoKey((k) => k + 1)
       setShopForm({ id: null, category_id: shopForm.category_id, name: '', price: '', stock: '-1', image_url: '', is_active: true })
       await loadShop()
     } catch (err) { showError(err) } finally { setShopBusy(false) }
@@ -1869,7 +1871,7 @@ export default function AdminPage() {
                 <input type="number" min="-1" inputMode="numeric" value={shopForm.stock} onChange={(e) => setShopForm({ ...shopForm, stock: e.target.value })} />
               </label>
               <label className="admin-field"><span>Foto produk (opsional)</span>
-                <input ref={shopPhotoInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => handleShopPhoto(e.target.files?.[0])} />
+                <input key={shopPhotoKey} ref={shopPhotoInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => handleShopPhoto(e.target.files?.[0])} />
               </label>
               {shopForm.image_url && (<div><img src={shopForm.image_url} alt="Foto produk" style={{ width: 120, height: 90, objectFit: 'cover', borderRadius: 12 }} /><p className="admin-muted admin-small">Foto terpasang. Simpan untuk memakai foto ini.</p></div>)}
               <label className="admin-check">
@@ -1880,7 +1882,7 @@ export default function AdminPage() {
                 {shopBusy ? 'Menyimpan…' : shopForm.id ? 'Simpan Perubahan Produk' : 'Tambah Produk Toko'}
               </button>
               {shopForm.id && (
-                <button type="button" onClick={() => setShopForm({ id: null, category_id: shopForm.category_id, name: '', price: '', stock: '-1', image_url: '', is_active: true })}>
+                <button type="button" onClick={() => { setShopForm({ id: null, category_id: shopForm.category_id, name: '', price: '', stock: '-1', image_url: '', is_active: true }); setShopPhotoKey((k) => k + 1) }}>
                   Batal ubah
                 </button>
               )}
