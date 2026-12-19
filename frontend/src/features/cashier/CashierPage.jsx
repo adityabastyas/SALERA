@@ -100,6 +100,7 @@ export default function CashierPage() {
   const [loginError, setLoginError] = useState('')
 
   const [tab, setTab] = useState('bills')
+  const [maintenancePopup, setMaintenancePopup] = useState(null)
   const [hodaiPeople, setHodaiPeople] = useState(1)
   const [hodaiPaid, setHodaiPaid] = useState('')
   const [hodaiActive, setHodaiActive] = useState([])
@@ -948,7 +949,7 @@ export default function CashierPage() {
   }
 
   return (
-    <div className="cashier-page">
+    <div className="cashier-page" style={settings?.maintenance_mode ? { boxShadow: 'inset 0 0 0 6px #b3261e', minHeight: '100vh' } : undefined}>
       <header className="cashier-topbar">
         <div className="cashier-topbar-inner">
           <span className="cashier-brand">Salira</span>
@@ -968,8 +969,20 @@ export default function CashierPage() {
       </header>
 
       <main className="cashier-main">
-        <div className="cashier-head">
+        <div className="cashier-head" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <h1>Kasir</h1>
+            <button type="button" title="Nyalakan saat menu dan harga masih contoh. Pelanggan bisa melihat menu, tapi tidak bisa memesan."
+              style={{ marginLeft: 'auto', background: settings?.maintenance_mode ? '#8b1e24' : '#fff', color: settings?.maintenance_mode ? '#fff' : '#b3261e', border: '2px solid #b3261e', borderRadius: 999, padding: '6px 12px', fontWeight: 800, fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap' }}
+              onClick={async () => {
+                const next = !settings?.maintenance_mode
+                try {
+                  await setMaintenanceMode(next)
+                  setSettings((prev) => ({ ...prev, maintenance_mode: next }))
+                  setMaintenancePopup(next)
+                } catch (err) { alert(err.message) }
+              }}>
+              Mode Perbaikan: {settings?.maintenance_mode ? 'MENYALA' : 'MATI'}
+            </button>
           <p className="cashier-muted">
             Pembayaran tunai setelah makan. Satu tagihan melunasi semua
             pesanan di meja itu sekaligus; setelah lunas, meja kembali
@@ -977,16 +990,15 @@ export default function CashierPage() {
           </p>
         </div>
 
-        <section className="cashier-card" aria-label="Mode perbaikan">
-          <button type="button" style={{ background: settings?.maintenance_mode ? '#8b1e24' : '#c9501f', color: '#fff', border: 'none', borderRadius: 14, padding: '14px 18px', fontWeight: 800, width: '100%' }}
-            onClick={async () => {
-              const next = !settings?.maintenance_mode
-              try { await setMaintenanceMode(next); setSettings((prev) => ({ ...prev, maintenance_mode: next })) } catch (err) { alert(err.message) }
-            }}>
-            Mode Perbaikan: {settings?.maintenance_mode ? 'MENYALA' : 'MATI'}
-          </button>
-          <p className="cashier-muted cashier-small">Nyalakan saat menu dan harga masih contoh. Pelanggan bisa melihat menu, tapi tidak bisa memesan.</p>
-        </section>
+        {maintenancePopup !== null && (
+          <div style={{ position: 'fixed', inset: 0, zIndex: 120, background: 'rgba(0,0,0,.45)', display: 'grid', placeItems: 'center', padding: 20 }} role="dialog" aria-modal="true">
+            <div style={{ background: maintenancePopup ? '#8b1e24' : '#fff', color: maintenancePopup ? '#fff' : '#3d2314', borderRadius: 20, padding: 28, maxWidth: 420, textAlign: 'center', boxShadow: '0 20px 50px rgba(0,0,0,.35)' }}>
+              <strong style={{ fontSize: 24 }}>{maintenancePopup ? 'Mode Perbaikan MENYALA' : 'Mode Perbaikan MATI'}</strong>
+              <p>{maintenancePopup ? 'Pelanggan bisa melihat menu, tapi tidak bisa memesan. Menu dan harga masih contoh.' : 'Pelanggan sudah bisa memesan lagi seperti biasa.'}</p>
+              <button type="button" onClick={() => setMaintenancePopup(null)} style={{ background: maintenancePopup ? '#fff' : '#8b1e24', color: maintenancePopup ? '#8b1e24' : '#fff', border: 'none', borderRadius: 999, padding: '10px 28px', fontWeight: 800, cursor: 'pointer' }}>OK</button>
+            </div>
+          </div>
+        )}
         <div className="cashier-tabs" role="tablist" aria-label="Bagian kasir">
           <button
             type="button"

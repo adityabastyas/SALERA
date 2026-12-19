@@ -690,12 +690,6 @@ export default function CustomerPage() {
             <span className="brand">Salira</span>
           </div>
         </header>
-        {maintenance && (
-        <div style={{ position: 'sticky', top: 0, zIndex: 60, background: '#8b1e24', color: '#fff', textAlign: 'center', padding: '12px 16px' }} role="status">
-          <strong style={{ fontSize: 20 }}>準備中です</strong>
-          <div style={{ fontSize: 13 }}>Aplikasi masih dalam perbaikan. Menu dan harga masih contoh, belum bisa memesan.</div>
-        </div>
-      )}
       <main className="customer-main">
           <section className="table-picker finished-page">
             <h2>Terima kasih sudah makan di Salira</h2>
@@ -742,6 +736,12 @@ export default function CustomerPage() {
         </div>
       </header>
 
+      {maintenance && (
+        <div style={{ position: 'fixed', left: 12, right: 12, bottom: 12, zIndex: 90, background: '#8b1e24', color: '#fff', textAlign: 'center', padding: '14px 16px', borderRadius: 16, boxShadow: '0 10px 30px rgba(0,0,0,.35)' }} role="status">
+          <strong style={{ fontSize: 22 }}>準備中です</strong>
+          <div style={{ fontSize: 13 }}>Aplikasi masih dalam perbaikan. Menu dan harga masih contoh, belum bisa memesan.</div>
+        </div>
+      )}
       <main className="customer-main">
         <ol className="steps">
           <li>Scan QR di meja</li>

@@ -301,7 +301,7 @@ function bridgeReceiptPayload(bill, payment, paymentTimeLabel, opts) {
     change,
     payment_time_label: String(paymentTimeLabel || printTimeLabel()),
     printed_at_label: printTimeLabel(),
-    note: (bill.orders || [])
+    note: bill.note || (bill.orders || [])
       .map((o) => o.note)
       .filter(Boolean)
       .join('; '),
@@ -415,8 +415,9 @@ export function printTabehodaiReceipt(sale, paymentTimeLabel, opts = {}) {
     tax_enabled: false,
     tax_amount: 0,
     total: sale.total,
+    note: `MULAI ${fmt(sale.started_at)}|SELESAI ${fmt(sale.ends_at)}`,
     orders: [{ items: [
-      { name: `TABEHODAI 90 MENIT x ${sale.people} orang`, qty: sale.people, price_snapshot: sale.price_per_person, subtotal: sale.total, note: `Mulai ${fmt(sale.started_at)} - Selesai ${fmt(sale.ends_at)}` },
+      { name: `TABEHODAI 90 MENIT @ ${formatYen(sale.price_per_person)}/orang`, qty: sale.people, price_snapshot: sale.price_per_person, subtotal: sale.total, note: '' },
     ] }],
   }
   const payment = {
