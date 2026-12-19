@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS tabehodai_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sale_id INTEGER NOT NULL REFERENCES tabehodai_sales(id),
+  product_id INTEGER,
+  name TEXT NOT NULL,
+  price INTEGER NOT NULL,
+  qty INTEGER NOT NULL,
+  subtotal INTEGER NOT NULL
+);

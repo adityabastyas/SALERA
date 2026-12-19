@@ -509,10 +509,10 @@ export function createShopSale(items, amountPaid) {
   })
 }
 
-export function createTabehodai(people, amountPaid) {
+export function createTabehodai(people, amountPaid, pricePerPerson, items = []) {
   return staffRequest('/api/tabehodai', {
     method: 'POST',
-    body: JSON.stringify({ people, amount_paid: amountPaid }),
+    body: JSON.stringify({ people, amount_paid: amountPaid, price_per_person: pricePerPerson, items }),
   })
 }
 export function getActiveTabehodai() {

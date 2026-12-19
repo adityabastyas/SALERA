@@ -41,6 +41,9 @@ var shopSQL string
 //go:embed migrations/006_tabehodai.sql
 var tabehodaiSQL string
 
+//go:embed migrations/007_tabehodai_items.sql
+var tabehodaiItemsSQL string
+
 func main() {
 	loadEnvFile(".env") // file .env opsional; kalau tidak ada, pakai environment biasa
 
@@ -77,6 +80,10 @@ func main() {
 	}
 	if err := db.Migrate(conn, tabehodaiSQL); err != nil {
 		logger.Error("gagal migrasi tabehodai", "error", err)
+		os.Exit(1)
+	}
+	if err := db.Migrate(conn, tabehodaiItemsSQL); err != nil {
+		logger.Error("gagal migrasi item tabehodai", "error", err)
 		os.Exit(1)
 	}
 	if err := db.Seed(conn); err != nil {

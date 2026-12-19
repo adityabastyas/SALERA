@@ -409,15 +409,16 @@ export function printTabehodaiReceipt(sale, paymentTimeLabel, opts = {}) {
   const bill = {
     table_number: 0,
     bill_code: sale.code,
-    subtotal: sale.total,
+    subtotal: sale.total - (sale.tax_amount || 0),
     tax_label: 'Tax',
     tax_percent: 0,
-    tax_enabled: false,
-    tax_amount: 0,
+    tax_enabled: (sale.tax_amount || 0) > 0,
+    tax_amount: sale.tax_amount || 0,
     total: sale.total,
     note: `MULAI ${fmt(sale.started_at)}|SELESAI ${fmt(sale.ends_at)}`,
     orders: [{ items: [
-      { name: `TABEHODAI 90 MENIT @ ${formatYen(sale.price_per_person)}/orang`, qty: sale.people, price_snapshot: sale.price_per_person, subtotal: sale.total, note: '' },
+      { name: `TABEHODAI 90 MENIT @ ${formatYen(sale.price_per_person)}/orang`, qty: sale.people, price_snapshot: sale.price_per_person, subtotal: sale.people * sale.price_per_person, note: '' },
+      ...(sale.items || []).map((it) => ({ name: it.name, qty: it.qty, price_snapshot: it.price, subtotal: it.subtotal, note: '' })),
     ] }],
   }
   const payment = {

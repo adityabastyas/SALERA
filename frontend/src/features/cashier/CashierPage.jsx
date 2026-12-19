@@ -102,6 +102,8 @@ export default function CashierPage() {
   const [tab, setTab] = useState('bills')
   const [maintenancePopup, setMaintenancePopup] = useState(null)
   const [hodaiPeople, setHodaiPeople] = useState(1)
+  const [hodaiPrice, setHodaiPrice] = useState('')
+  const [hodaiCart, setHodaiCart] = useState({})
   const [hodaiPaid, setHodaiPaid] = useState('')
   const [hodaiActive, setHodaiActive] = useState([])
   const [hodaiMsg, setHodaiMsg] = useState('')
@@ -1599,37 +1601,72 @@ export default function CashierPage() {
         )}
 
 
-        {tab === 'tabehodai' && (
+        {tab === 'tabehodai' && (() => {
+          const price = hodaiPrice === '' ? (settings?.tabehodai_price ?? 2000) : Number(hodaiPrice || 0)
+          const extrasLines = shopProducts.filter((p) => hodaiCart[p.id] > 0)
+          const extras = extrasLines.reduce((n, p) => n + p.price * hodaiCart[p.id], 0)
+          const tax = settings?.tax_enabled ? Math.round((extras * (settings?.tax_percent || 0)) / 100) : 0
+          const total = hodaiPeople * price + extras + tax
+          return (
           <section className="cashier-card" aria-label="Tabehodai">
-            <h2>Tabehodai — ¥2.000 / orang / 90 menit</h2>
-            <p className="cashier-muted">Tanpa meja, tanpa Tax. Bayar di awal, struk menunjukkan jam mulai dan jam selesai.</p>
+            <h2>Tabehodai — 90 menit</h2>
+            <p className="cashier-muted">Tanpa meja. Tabehodai tanpa Tax, barang toko tambahan ikut Tax toko. Bayar sekali, satu struk.</p>
             <div className="cashier-cart-actions" style={{ fontSize: 20 }}>
               <button type="button" onClick={() => setHodaiPeople(Math.max(1, hodaiPeople - 1))}>−</button>
               <strong>{hodaiPeople} orang</strong>
               <button type="button" onClick={() => setHodaiPeople(Math.min(100, hodaiPeople + 1))}>+</button>
             </div>
-            <p>Total <strong>{formatYen(hodaiPeople * 2000)}</strong></p>
+            <label className="cashier-field">
+              <span>Harga per orang (yen)</span>
+              <input type="number" inputMode="numeric" value={hodaiPrice} onChange={(e) => setHodaiPrice(e.target.value)} placeholder={String(settings?.tabehodai_price ?? 2000)} />
+            </label>
+            <h3>Tambahan Barang Toko</h3>
+            <div className="shop-grid">
+              {shopProducts.map((p) => (
+                <button key={p.id} type="button" className="shop-product" disabled={p.stock === 0}
+                  onClick={() => setHodaiCart((prev) => ({ ...prev, [p.id]: (prev[p.id] || 0) + 1 }))}>
+                  <strong>{p.name}</strong>
+                  <span>{formatYen(p.price)}{hodaiCart[p.id] ? ` · dipilih ${hodaiCart[p.id]}` : ''}</span>
+                </button>
+              ))}
+            </div>
+            {extrasLines.length > 0 && (
+              <ul className="cashier-cart-list">
+                {extrasLines.map((p) => (
+                  <li key={p.id} className="cashier-cart-line">
+                    <span>{p.name} x {hodaiCart[p.id]}</span>
+                    <strong>{formatYen(p.price * hodaiCart[p.id])}</strong>
+                    <button type="button" onClick={() => setHodaiCart((prev) => ({ ...prev, [p.id]: Math.max(0, (prev[p.id] || 0) - 1) }))}>−</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p>Tabehodai {formatYen(hodaiPeople * price)}{extras > 0 ? ` + barang ${formatYen(extras)}` : ''}{tax > 0 ? ` + Tax ${formatYen(tax)}` : ''}</p>
+            <p>Total <strong>{formatYen(total)}</strong></p>
             <label className="cashier-field">
               <span>Uang dibayar (yen)</span>
-              <input type="number" inputMode="numeric" value={hodaiPaid} onChange={(e) => setHodaiPaid(e.target.value)} placeholder={String(hodaiPeople * 2000)} />
+              <input type="number" inputMode="numeric" value={hodaiPaid} onChange={(e) => setHodaiPaid(e.target.value)} placeholder={String(total)} />
             </label>
-            {hodaiPaid !== '' && Number(hodaiPaid) >= hodaiPeople * 2000 && (
-              <p>Kembalian <strong>{formatYen(Number(hodaiPaid) - hodaiPeople * 2000)}</strong></p>
+            {hodaiPaid !== '' && Number(hodaiPaid) >= total && (
+              <p>Kembalian <strong>{formatYen(Number(hodaiPaid) - total)}</strong></p>
             )}
-            {hodaiPaid !== '' && Number(hodaiPaid) < hodaiPeople * 2000 && (
-              <p className="cashier-alert cashier-alert--warning">Uang kurang {formatYen(hodaiPeople * 2000 - Number(hodaiPaid))}</p>
+            {hodaiPaid !== '' && Number(hodaiPaid) < total && (
+              <p className="cashier-alert cashier-alert--warning">Uang kurang {formatYen(total - Number(hodaiPaid))}</p>
             )}
             {hodaiMsg && <p className="cashier-alert cashier-alert--success" role="status">{hodaiMsg}</p>}
             <button type="button" className="cashier-pay-button" disabled={hodaiBusy}
               onClick={async () => {
                 setHodaiBusy(true); setHodaiMsg('')
                 try {
-                  const sale = await createTabehodai(hodaiPeople, Number(hodaiPaid || hodaiPeople * 2000))
+                  const items = extrasLines.map((p) => ({ product_id: p.id, qty: hodaiCart[p.id] }))
+                  const sale = await createTabehodai(hodaiPeople, Number(hodaiPaid || total), price, items)
                   const fmt = (iso) => new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
                   setHodaiMsg(`${sale.code}: ${sale.people} orang, mulai ${fmt(sale.started_at)}, selesai ${fmt(sale.ends_at)}. Kembalian ${formatYen(sale.change)}.`)
                   void printTabehodaiReceipt(sale, new Date().toLocaleString('id-ID'), { kickDrawer: true })
-                  setHodaiPaid(''); setHodaiPeople(1)
+                  setHodaiPaid(''); setHodaiPeople(1); setHodaiCart({})
+                  setSettings((prev) => ({ ...prev, tabehodai_price: price }))
                   getActiveTabehodai().then(setHodaiActive).catch(() => {})
+                  getShopProducts().then(setShopProducts).catch(() => {})
                 } catch (err) { setHodaiMsg(err.message) } finally { setHodaiBusy(false) }
               }}>
               {hodaiBusy ? 'Menyimpan…' : 'Daftar & Bayar Tabehodai'}
@@ -1644,7 +1681,8 @@ export default function CashierPage() {
               </ul>
             )}
           </section>
-        )}
+          )
+        })()}
 
         {tab === 'toko' && (
           <section className="cashier-card" aria-label="Supermarket kecil">

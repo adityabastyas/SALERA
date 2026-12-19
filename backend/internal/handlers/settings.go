@@ -56,6 +56,7 @@ func (s *Server) GetSettings(w http.ResponseWriter, r *http.Request) {
 		"drawer_enabled":             printer.DrawerEnabled,
 		"ticket_print_mode":          printer.TicketPrintMode,
 		"maintenance_mode":           db.GetSetting(s.DB, "maintenance_mode", "0") == "1",
+		"tabehodai_price":            tabehodaiPriceSetting(s),
 	})
 }
 
