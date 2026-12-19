@@ -525,3 +525,13 @@ export function quickCreateShopProduct(name, price) {
     body: JSON.stringify({ name, price }),
   })
 }
+
+export function getPublicSettings() {
+  return request('/api/public-settings')
+}
+export function setMaintenanceMode(on) {
+  return staffRequest('/api/settings/maintenance', {
+    method: 'PUT',
+    body: JSON.stringify({ maintenance_mode: on }),
+  })
+}

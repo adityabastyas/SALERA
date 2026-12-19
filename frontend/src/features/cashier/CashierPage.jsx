@@ -9,6 +9,7 @@ import {
   createShopSale,
   createTabehodai,
   quickCreateShopProduct,
+  setMaintenanceMode,
   getActiveTabehodai,
   getShopCategories,
   getShopProducts,
@@ -976,6 +977,16 @@ export default function CashierPage() {
           </p>
         </div>
 
+        <section className="cashier-card" aria-label="Mode perbaikan">
+          <button type="button" style={{ background: settings?.maintenance_mode ? '#8b1e24' : '#c9501f', color: '#fff', border: 'none', borderRadius: 14, padding: '14px 18px', fontWeight: 800, width: '100%' }}
+            onClick={async () => {
+              const next = !settings?.maintenance_mode
+              try { await setMaintenanceMode(next); setSettings((prev) => ({ ...prev, maintenance_mode: next })) } catch (err) { alert(err.message) }
+            }}>
+            Mode Perbaikan: {settings?.maintenance_mode ? 'MENYALA' : 'MATI'}
+          </button>
+          <p className="cashier-muted cashier-small">Nyalakan saat menu dan harga masih contoh. Pelanggan bisa melihat menu, tapi tidak bisa memesan.</p>
+        </section>
         <div className="cashier-tabs" role="tablist" aria-label="Bagian kasir">
           <button
             type="button"

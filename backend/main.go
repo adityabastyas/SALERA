@@ -164,6 +164,8 @@ func registerRoutes(mux *http.ServeMux, srv *handlers.Server) {
 	mux.HandleFunc("POST /api/uploads", adminOnly(srv.UploadPhoto))
 	mux.HandleFunc("GET /uploads/{filename}", srv.ServeUpload)
 	mux.HandleFunc("GET /api/settings", staff(srv.GetSettings))
+	mux.HandleFunc("GET /api/public-settings", srv.GetPublicSettings)
+	mux.HandleFunc("PUT /api/settings/maintenance", staff(srv.UpdateMaintenance))
 	mux.HandleFunc("PUT /api/settings", adminOnly(srv.UpdateSettings))
 	// Pengaturan printer & laci boleh diubah admin dan kasir (lihat
 	// UpdatePrinterSettings): routing dan Tax tetap admin saja di atas.

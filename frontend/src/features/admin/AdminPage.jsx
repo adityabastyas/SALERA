@@ -24,6 +24,7 @@ import {
   getHistory,
   getSettings,
   getAdminTables,
+  setMaintenanceMode,
   getUsers,
   loadStaffAuth,
   loginStaff,
@@ -1525,6 +1526,14 @@ export default function AdminPage() {
                 {settings.tax_label} {settings.tax_enabled ? `${settings.tax_percent}% (aktif)` : '(nonaktif)'}
               </p>
             )}
+            <button type="button" style={{ background: settings?.maintenance_mode ? '#8b1e24' : '#c9501f', color: '#fff', border: 'none', borderRadius: 14, padding: '14px 18px', fontWeight: 800, width: '100%' }}
+              onClick={async () => {
+                const next = !settings?.maintenance_mode
+                try { await setMaintenanceMode(next); setSettings((prev) => ({ ...prev, maintenance_mode: next })) } catch (err) { showError(err) }
+              }}>
+              Mode Perbaikan: {settings?.maintenance_mode ? 'MENYALA' : 'MATI'}
+            </button>
+            <p className="admin-muted admin-small">Nyalakan saat menu dan harga masih contoh. Pelanggan bisa melihat menu, tapi tidak bisa memesan.</p>
             <form onSubmit={handleSaveSettings}>
               <fieldset className="admin-variant-group">
                 <legend>Pesanan baru diteruskan ke</legend>

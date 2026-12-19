@@ -55,6 +55,7 @@ func (s *Server) GetSettings(w http.ResponseWriter, r *http.Request) {
 		"kitchen_printer_width_mm":   printer.KitchenPrinterWidthMM,
 		"drawer_enabled":             printer.DrawerEnabled,
 		"ticket_print_mode":          printer.TicketPrintMode,
+		"maintenance_mode":           db.GetSetting(s.DB, "maintenance_mode", "0") == "1",
 	})
 }
 
@@ -260,4 +261,33 @@ func (s *Server) Health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{
 		"status": "ok", "service": "salira-backend", "version": "0.1.0",
 	})
+}
+
+// GET /api/public-settings — publik, hanya mode perbaikan untuk
+// halaman pelanggan.
+func (s *Server) GetPublicSettings(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"maintenance_mode": db.GetSetting(s.DB, "maintenance_mode", "0") == "1",
+	})
+}
+
+// PUT /api/settings/maintenance — admin DAN kasir.
+func (s *Server) UpdateMaintenance(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		MaintenanceMode *bool `json:"maintenance_mode"`
+	}
+	if err := decodeJSON(r, &body); err != nil || body.MaintenanceMode == nil {
+		writeError(w, http.StatusBadRequest, "maintenance_mode wajib diisi")
+		return
+	}
+	val := "0"
+	if *body.MaintenanceMode {
+		val = "1"
+	}
+	if err := db.SetSetting(s.DB, "maintenance_mode", val); err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal menyimpan mode perbaikan")
+		return
+	}
+	s.Broker.Publish("maintenance_changed", map[string]any{"maintenance_mode": *body.MaintenanceMode})
+	writeJSON(w, http.StatusOK, map[string]any{"maintenance_mode": *body.MaintenanceMode})
 }

@@ -92,6 +92,10 @@ func (s *Server) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, msg)
 		return
 	}
+	if db.GetSetting(s.DB, "maintenance_mode", "0") == "1" {
+		writeError(w, http.StatusServiceUnavailable, "aplikasi masih dalam perbaikan, belum bisa memesan")
+		return
+	}
 	order, err := s.createOrder(body, "customer", true)
 	if err != nil {
 		status, msg := orderErr(err)

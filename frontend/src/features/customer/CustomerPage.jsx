@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { createOrder, finishTable, formatYen, getCategories, getMenu, getTableOrders, verifyTable } from '../../api/client.js'
+import { createOrder, finishTable, formatYen, getCategories, getMenu, getTableOrders, verifyTable, getPublicSettings } from '../../api/client.js'
 import MenuPhoto from '../../components/MenuPhoto.jsx'
 import NotFoundPage from '../../components/NotFoundPage.jsx'
 import StaffNavbar from '../../components/StaffNavbar.jsx'
@@ -101,6 +101,8 @@ export default function CustomerPage() {
   const [modalSelections, setModalSelections] = useState({})
 
   const [checkingOut, setCheckingOut] = useState(false)
+  const [maintenance, setMaintenance] = useState(false)
+  useEffect(() => { getPublicSettings().then((s) => setMaintenance(Boolean(s.maintenance_mode))).catch(() => {}) }, [])
   const [checkoutError, setCheckoutError] = useState('')
   const [lastSuccess, setLastSuccess] = useState(null)
   // Selesai & Bayar di Kasir: popup konfirmasi + pesan terima kasih
@@ -539,7 +541,7 @@ export default function CustomerPage() {
           <button
             type="button"
             className="checkout-button"
-            disabled={checkingOut}
+            disabled={checkingOut || maintenance}
             onClick={checkout}
           >
             {checkingOut ? 'Mengirim pesanan…' : `Checkout · ${cartCount} item`}
@@ -688,7 +690,13 @@ export default function CustomerPage() {
             <span className="brand">Salira</span>
           </div>
         </header>
-        <main className="customer-main">
+        {maintenance && (
+        <div style={{ position: 'sticky', top: 0, zIndex: 60, background: '#8b1e24', color: '#fff', textAlign: 'center', padding: '12px 16px' }} role="status">
+          <strong style={{ fontSize: 20 }}>準備中です</strong>
+          <div style={{ fontSize: 13 }}>Aplikasi masih dalam perbaikan. Menu dan harga masih contoh, belum bisa memesan.</div>
+        </div>
+      )}
+      <main className="customer-main">
           <section className="table-picker finished-page">
             <h2>Terima kasih sudah makan di Salira</h2>
             <p>
@@ -869,7 +877,7 @@ export default function CustomerPage() {
                           <button
                             type="button"
                             className="add-button"
-                            disabled={item.stock === 0}
+                            disabled={item.stock === 0 || maintenance}
                             onClick={() => openModal(item)}
                           >
                             {item.stock === 0 ? 'Habis' : '+ Tambah'}
