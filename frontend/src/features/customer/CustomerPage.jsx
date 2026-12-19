@@ -1063,7 +1063,7 @@ export default function CustomerPage() {
                   +
                 </button>
               </div>
-              <button type="button" className="add-to-cart-button" onClick={addFromModal}>
+              <button type="button" className="add-to-cart-button" disabled={maintenance} onClick={addFromModal}>
                 Tambah · {formatYen(modalUnitPrice() * modalQty)}
               </button>
             </div>

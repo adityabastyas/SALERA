@@ -1132,14 +1132,7 @@ export default function AdminPage() {
           <h1>Admin Salira</h1>
             <button type="button" title="Nyalakan saat menu dan harga masih contoh. Pelanggan bisa melihat menu, tapi tidak bisa memesan."
               style={{ marginLeft: 'auto', background: settings?.maintenance_mode ? '#8b1e24' : '#fff', color: settings?.maintenance_mode ? '#fff' : '#b3261e', border: '2px solid #b3261e', borderRadius: 999, padding: '6px 12px', fontWeight: 800, fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap' }}
-              onClick={async () => {
-                const next = !settings?.maintenance_mode
-                try {
-                  await setMaintenanceMode(next)
-                  setSettings((prev) => ({ ...prev, maintenance_mode: next }))
-                  setMaintenancePopup(next)
-                } catch (err) { alert(err.message) }
-              }}>
+              onClick={() => setMaintenancePopup(!settings?.maintenance_mode)}>
               Mode Perbaikan: {settings?.maintenance_mode ? 'MENYALA' : 'MATI'}
             </button>
           <p className="admin-muted">Kelola meja, menu, pengaturan, user, dan history dari satu halaman. Admin punya kendali penuh, termasuk hapus history.</p>
@@ -1148,9 +1141,18 @@ export default function AdminPage() {
         {maintenancePopup !== null && (
           <div style={{ position: 'fixed', inset: 0, zIndex: 120, background: 'rgba(0,0,0,.45)', display: 'grid', placeItems: 'center', padding: 20 }} role="dialog" aria-modal="true">
             <div style={{ background: maintenancePopup ? '#8b1e24' : '#fff', color: maintenancePopup ? '#fff' : '#3d2314', borderRadius: 20, padding: 28, maxWidth: 420, textAlign: 'center', boxShadow: '0 20px 50px rgba(0,0,0,.35)' }}>
-              <strong style={{ fontSize: 24 }}>{maintenancePopup ? 'Mode Perbaikan MENYALA' : 'Mode Perbaikan MATI'}</strong>
+              <strong style={{ fontSize: 24 }}>{maintenancePopup ? 'Nyalakan Mode Perbaikan?' : 'Matikan Mode Perbaikan?'}</strong>
               <p>{maintenancePopup ? 'Pelanggan bisa melihat menu, tapi tidak bisa memesan. Menu dan harga masih contoh.' : 'Pelanggan sudah bisa memesan lagi seperti biasa.'}</p>
-              <button type="button" onClick={() => setMaintenancePopup(null)} style={{ background: maintenancePopup ? '#fff' : '#8b1e24', color: maintenancePopup ? '#8b1e24' : '#fff', border: 'none', borderRadius: 999, padding: '10px 28px', fontWeight: 800, cursor: 'pointer' }}>OK</button>
+              <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
+                <button type="button" onClick={() => setMaintenancePopup(null)} style={{ background: 'transparent', color: maintenancePopup ? '#fff' : '#8b1e24', border: `2px solid ${maintenancePopup ? '#fff' : '#8b1e24'}`, borderRadius: 999, padding: '10px 28px', fontWeight: 800, cursor: 'pointer' }}>Batal</button>
+                <button type="button" onClick={async () => {
+                  try {
+                    await setMaintenanceMode(maintenancePopup)
+                    setSettings((prev) => ({ ...prev, maintenance_mode: maintenancePopup }))
+                    setMaintenancePopup(null)
+                  } catch (err) { alert(err.message) }
+                }} style={{ background: maintenancePopup ? '#fff' : '#8b1e24', color: maintenancePopup ? '#8b1e24' : '#fff', border: 'none', borderRadius: 999, padding: '10px 28px', fontWeight: 800, cursor: 'pointer' }}>{maintenancePopup ? 'Ya, Nyalakan' : 'Ya, Matikan'}</button>
+              </div>
             </div>
           </div>
         )}

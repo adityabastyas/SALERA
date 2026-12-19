@@ -729,13 +729,21 @@
 }
 
 .modal-close {
-  border: 0;
+  border: 1px solid var(--line);
   background: var(--surface2);
+  color: #3d2314;
   border-radius: 999px;
-  width: 34px;
-  height: 34px;
-  font-size: 20px;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  font-size: 22px;
+  font-weight: 700;
   line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .modal .menu-photo {
@@ -792,9 +800,26 @@
 .qty-stepper button {
   border: 1px solid var(--line);
   background: var(--surface);
+  color: #8b1e24;
   border-radius: 999px;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.qty-stepper button:disabled {
+  color: #b8a89a;
+  cursor: not-allowed;
+}
+.add-to-cart-button:disabled {
+  background: #c9b8a8;
+  cursor: not-allowed;
 }
 
 .add-to-cart-button {
