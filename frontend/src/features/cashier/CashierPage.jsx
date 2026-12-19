@@ -383,7 +383,7 @@ export default function CashierPage() {
 
   useEffect(() => {
     if (auth && tab === 'history') loadHistoryData()
-    if (auth && tab === 'toko') {
+    if (auth && (tab === 'toko' || tab === 'tabehodai')) {
       Promise.all([getShopProducts(), getShopCategories()])
         .then(([products, cats]) => { setShopProducts(products); setShopCategories(cats) })
         .catch((err) => { if (!handleAuthError(err)) setShopError(err.message) })
